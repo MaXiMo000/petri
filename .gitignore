@@ -1,0 +1,7 @@
+.dev/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+node_modules/
+dist/
+.env

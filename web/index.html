@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#213838">
+<meta name="description" content="A shared rock pool where every creature was designed by someone, then left to evolve.">
+<title>Petri</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/card.css">
+<link rel="stylesheet" href="styles/designer.css">
+<script type="module" src="src/main.js"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <p class="wordmark">Petri</p>
+    <div class="pitch">
+      <h1>Every creature here was designed by someone, then left to evolve.</h1>
+      <p class="sub">Design one, let it go, and follow its family for as long as it lasts.</p>
+      <button class="btn btn-primary btn-large" id="design" type="button">Design a creature</button>
+    </div>
+    <p class="stats" id="stats"></p>
+  </aside>
+
+  <main class="pool" id="pool">
+    <canvas class="layer" id="pool-water" aria-hidden="true"></canvas>
+    <canvas class="layer" id="pool-creatures" role="img" aria-label="Live view of every creature in the pool"></canvas>
+    <p class="pool-brand wordmark" aria-hidden="true">Petri</p>
+    <div class="pool-foot">
+      <p class="chip chip-event" id="event" hidden></p>
+      <p class="chip"><span id="hint-verb">Click</span> any creature to follow it. <button class="link" id="pick" type="button">Pick one for me</button></p>
+    </div>
+
+    <section class="card" id="card" aria-labelledby="card-name" inert>
+      <div class="card-head">
+        <canvas class="card-portrait" aria-hidden="true"></canvas>
+        <div class="card-title">
+          <h2 class="card-name" id="card-name" tabindex="-1"><i class="card-binomial"></i></h2>
+          <p class="card-who"></p>
+        </div>
+      </div>
+      <div class="card-body">
+        <p class="card-desc"></p>
+        <p class="card-change"></p>
+        <p class="card-family"></p>
+        <div class="card-actions">
+          <button class="btn btn-ink card-follow" type="button">Stop following</button>
+          <button class="btn btn-line card-close" type="button">Close</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog class="designer" id="designer" aria-labelledby="designer-title">
+  <form class="designer-form" method="dialog">
+    <header class="designer-head">
+      <h2 id="designer-title">Design a creature</h2>
+      <button class="icon-btn" type="button" data-dismiss aria-label="Close">
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="designer-scroll">
+      <div class="designer-preview">
+        <canvas class="layer preview-water" aria-hidden="true"></canvas>
+        <canvas class="layer preview-creature" role="img" aria-label="Your creature swimming"></canvas>
+        <div class="preview-caption">
+          <p class="preview-name"><i class="preview-binomial"></i></p>
+          <button class="btn btn-chip preview-surprise" type="button">Surprise me</button>
+        </div>
+      </div>
+
+      <div class="designer-controls">
+        <section class="group" aria-labelledby="group-look">
+          <h3 class="group-title" id="group-look">Look</h3>
+          <fieldset class="choice">
+            <legend class="label">Color</legend>
+            <div class="swatches"></div>
+          </fieldset>
+          <div class="field">
+            <label class="label" for="f-len">Length</label>
+            <output class="value" for="f-len"></output>
+            <input type="range" id="f-len" name="len" min="20" max="56" step="1">
+          </div>
+          <div class="field">
+            <label class="label" for="f-girth">Width</label>
+            <output class="value" for="f-girth"></output>
+            <input type="range" id="f-girth" name="girth" min="18" max="46" step="1">
+          </div>
+          <div class="field">
+            <label class="label" for="f-spots">Spots</label>
+            <output class="value" for="f-spots"></output>
+            <input type="range" id="f-spots" name="spots" min="0" max="6" step="1">
+          </div>
+          <label class="toggle">
+            <span class="label">Frills along its sides</span>
+            <input type="checkbox" name="cilia">
+          </label>
+        </section>
+
+        <section class="group" aria-labelledby="group-body">
+          <h3 class="group-title" id="group-body">Body plan</h3>
+          <fieldset class="choice">
+            <legend class="label">Tail</legend>
+            <div class="seg">
+              <label><input type="radio" name="tail" value="0"><span>None</span></label>
+              <label><input type="radio" name="tail" value="1"><span>Fan</span></label>
+              <label><input type="radio" name="tail" value="2"><span>Whip</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="choice">
+            <legend class="label">Pairs of fins</legend>
+            <div class="seg">
+              <label><input type="radio" name="fins" value="0"><span>None</span></label>
+              <label><input type="radio" name="fins" value="1"><span>One</span></label>
+              <label><input type="radio" name="fins" value="2"><span>Two</span></label>
+              <label><input type="radio" name="fins" value="3"><span>Three</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="choice">
+            <legend class="label">Eyes</legend>
+            <div class="seg">
+              <label><input type="radio" name="eyes" value="1"><span>One</span></label>
+              <label><input type="radio" name="eyes" value="2"><span>Two</span></label>
+              <label><input type="radio" name="eyes" value="3"><span>Three</span></label>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="group" aria-labelledby="group-instincts">
+          <h3 class="group-title" id="group-instincts">Instincts</h3>
+          <div class="field">
+            <label class="label" for="f-speed">Speed</label>
+            <output class="value" for="f-speed"></output>
+            <input type="range" id="f-speed" name="speed" min="50" max="170" step="1" aria-describedby="hint-speed">
+            <p class="hint" id="hint-speed">Faster creatures reach food first but get hungry sooner.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="f-sight">Sight</label>
+            <output class="value" for="f-sight"></output>
+            <input type="range" id="f-sight" name="sight" min="50" max="240" step="5" aria-describedby="hint-sight">
+            <p class="hint" id="hint-sight">Keen sight spots food from farther away, and costs energy too.</p>
+          </div>
+        </section>
+
+        <section class="group" aria-labelledby="group-you">
+          <h3 class="group-title" id="group-you">Designer</h3>
+          <div class="field">
+            <label class="label" for="f-designer">Your name</label>
+            <input class="text-input" id="f-designer" name="designer" type="text" maxlength="16" autocomplete="nickname" autocapitalize="off" spellcheck="false" placeholder="mira" aria-describedby="hint-designer">
+            <p class="hint" id="hint-designer">Shown as the designer. Letters and numbers only.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer class="designer-foot">
+      <p class="hint">Your creature starts a new family in the pool.</p>
+      <div class="designer-actions">
+        <button class="btn btn-line" type="button" data-dismiss>Cancel</button>
+        <button class="btn btn-ink" type="submit" value="release">Release into the pool</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+</body>
+</html>

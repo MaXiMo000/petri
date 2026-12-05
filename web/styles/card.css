@@ -1,0 +1,68 @@
+/* The creature card: a panel on the right on wide screens, a bottom sheet on phones. */
+
+.card {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-6);
+  right: max(var(--space-6), var(--safe-r));
+  width: 340px;
+  max-height: calc(100% - 2 * var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--sand);
+  color: var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(18px) scale(.98);
+  transform-origin: top right;
+  transition: opacity .2s ease, transform .34s var(--ease-out), visibility 0s linear .34s;
+}
+.card.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity .22s ease, transform .4s var(--ease-out), visibility 0s;
+}
+.card :focus-visible { outline-color: var(--ink); }
+
+.card-portrait { display: block; width: 100%; height: 168px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.card-title { padding: var(--space-5) var(--space-6) 0; }
+.card-name { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.card-name:focus-visible { outline-offset: 4px; border-radius: 4px; }
+.card-who { margin-top: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.card-body { padding: var(--space-4) var(--space-6) var(--space-6); font-size: var(--text-base); }
+.card-change, .card-family { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
+.card-actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
+
+/* Compact head with a small portrait beside the name: phones and short screens. */
+@media (max-width: 560px), (max-width: 860px) and (orientation: portrait), (max-height: 560px) and (orientation: landscape) {
+  .card-head { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-4) 0; }
+  .card-portrait { width: 72px; height: 72px; border-radius: var(--radius-md); }
+  .card-title { padding: 0; }
+  .card-name { font-size: var(--text-lg); }
+  .card-body { padding: var(--space-3) var(--space-4) var(--space-4); }
+  .card-actions { margin-top: var(--space-4); }
+}
+
+/* Bottom sheet. Keep in sync with `stacked` in src/util.js. */
+@media (max-width: 560px), (max-width: 860px) and (orientation: portrait) {
+  .card {
+    top: auto;
+    right: var(--space-3);
+    bottom: var(--space-3);
+    left: var(--space-3);
+    width: auto;
+    max-width: 520px;
+    margin-inline: auto;
+    max-height: calc(100% - 2 * var(--space-3) - 56px);
+    transform: translateY(calc(100% + var(--space-3)));
+    transform-origin: bottom center;
+  }
+  .card-actions .btn { flex: 1; }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  .card { top: var(--space-3); right: max(var(--space-3), var(--safe-r)); width: 300px; max-height: calc(100% - 2 * var(--space-3)); }
+}

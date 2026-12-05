@@ -1,0 +1,232 @@
+/* Tokens, base styles, shared buttons and the page layout. */
+
+:root {
+  --slate-950: #102222;
+  --slate-900: #172C2C;
+  --slate: #213838;
+  --foam: #F0E4CA;
+  --foam-muted: #A9B9AF;
+  --sand: #E4D5B3;
+  --sand-light: #EEE4CC;
+  --ink: #1D3232;
+  --ink-soft: #2B4646;
+  --ink-muted: #55665E;
+  --seaglass: #8ED6C2;
+  --seaglass-hover: #A5E1D0;
+  --seaglass-ink: #0D2A27;
+  --line-on-sand: rgba(29, 50, 50, .14);
+
+  --font: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-xs: .8125rem;
+  --text-sm: .875rem;
+  --text-base: 1rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --h1: clamp(2rem, 1.3rem + 1.55vw, 2.9rem);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --shadow-float: 0 18px 48px rgba(6, 22, 22, .32), 0 2px 8px rgba(6, 22, 22, .16);
+
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { margin: 0; height: 100%; }
+html:has(dialog[open]) { overflow: hidden; }
+body {
+  background: var(--slate);
+  color: var(--foam);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+p, h1, h2, h3 { margin: 0; }
+button, input, output { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--seaglass); outline-offset: 3px; }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  transition: transform .14s var(--ease-out), background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+.btn:active { transform: scale(.97); }
+.btn-large { min-height: 52px; padding: 0 var(--space-6); font-size: var(--text-md); font-weight: 700; }
+.btn-primary { background: var(--seaglass); color: var(--seaglass-ink); }
+.btn-ink { background: var(--ink); color: var(--sand-light); }
+.btn-line { border-color: rgba(29, 50, 50, .28); color: var(--ink); }
+.btn-chip { min-height: 40px; padding: 0 var(--space-4); background: rgba(23, 44, 44, .9); color: var(--foam); font-size: var(--text-sm); }
+@media (hover: hover) {
+  .btn-primary:hover { background: var(--seaglass-hover); }
+  .btn-ink:hover { background: var(--ink-soft); }
+  .btn-line:hover { border-color: rgba(29, 50, 50, .55); }
+  .btn-chip:hover { background: var(--slate-900); }
+}
+.link {
+  /* Inline text button with a 44px tall hit area that does not change the line height. */
+  padding: 12px 0;
+  margin: -12px 0 -12px var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--seaglass);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.wordmark { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+
+/* Layout: side panel and the pool */
+.app {
+  display: grid;
+  grid-template-columns: clamp(300px, 30vw, 420px) minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-height: 0;
+  overflow-y: auto;
+  padding: max(var(--space-8), calc(var(--safe-t) + var(--space-4))) var(--space-10) max(var(--space-6), calc(var(--safe-b) + var(--space-4))) max(var(--space-10), calc(var(--safe-l) + var(--space-4)));
+}
+.pitch { margin: auto 0; max-width: 26rem; }
+h1 { font-size: var(--h1); font-weight: 700; letter-spacing: -0.032em; line-height: 1.02; text-wrap: balance; }
+.sub { margin-top: var(--space-5); max-width: 30em; color: var(--foam-muted); text-wrap: pretty; }
+.pitch .btn { margin-top: var(--space-8); }
+.stats { color: var(--foam-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+
+.pool { position: relative; overflow: hidden; min-height: 0; isolation: isolate; background: #3D5A52; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#pool-creatures { touch-action: manipulation; }
+.pool-brand { display: none; }
+
+.pool-foot {
+  position: absolute;
+  left: var(--space-5);
+  right: var(--space-5);
+  bottom: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  pointer-events: none;
+  transition: opacity .2s ease, visibility 0s linear 0s;
+}
+.chip {
+  pointer-events: auto;
+  max-width: 100%;
+  padding: 10px var(--space-4);
+  border-radius: var(--radius-pill);
+  background: rgba(23, 44, 44, .92);
+  color: var(--foam);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(6, 22, 22, .2);
+}
+.chip-event { color: var(--foam-muted); }
+
+/* One load moment: the pool fades up while the camera settles. */
+@media (prefers-reduced-motion: no-preference) {
+  .pool > .layer { transition: opacity 1.1s var(--ease-out); }
+  .panel > * { transition: opacity .7s ease .15s; }
+  body:not(.is-ready) .pool > .layer,
+  body:not(.is-ready) .panel > * { opacity: 0; }
+}
+
+/* Stacked: phones, and tablets held upright. Keep in sync with `stacked` in src/util.js. */
+@media (max-width: 560px), (max-width: 860px) and (orientation: portrait) {
+  /* The pool takes at least 64% of the screen and grows to fill whatever the panel leaves. */
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(max(64vh, 360px), 1fr) auto;
+    grid-template-rows: minmax(max(64svh, 360px), 1fr) auto;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+  }
+  .pool { order: -1; }
+  .panel {
+    overflow: visible;
+    gap: var(--space-6);
+    padding: var(--space-8) max(var(--space-5), calc(var(--safe-r) + var(--space-3))) max(var(--space-10), calc(var(--safe-b) + var(--space-6))) max(var(--space-5), calc(var(--safe-l) + var(--space-3)));
+  }
+  .panel > .wordmark { display: none; }
+  .pitch { margin: 0; max-width: 34rem; }
+  .pitch .btn { margin-top: var(--space-6); }
+  .pool-brand {
+    display: block;
+    position: absolute;
+    top: max(var(--space-5), calc(var(--safe-t) + var(--space-2)));
+    left: max(var(--space-5), calc(var(--safe-l) + var(--space-3)));
+    color: var(--foam);
+    pointer-events: none;
+    text-shadow: 0 1px 10px rgba(6, 22, 22, .4);
+  }
+  .pool-foot { left: var(--space-3); right: var(--space-3); bottom: var(--space-3); }
+}
+
+/* Where the open card would cover the chips at the bottom of the pool, they step aside. */
+@media (max-width: 560px), (max-width: 860px) and (orientation: portrait), (max-height: 560px) and (orientation: landscape) {
+  .pool.card-open .pool-foot { opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility 0s linear .2s; }
+}
+
+@media (max-width: 380px) {
+  .pitch .btn { width: 100%; }
+}
+
+/* Short landscape screens, such as phones on their side. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .app { grid-template-columns: clamp(250px, 34vw, 340px) minmax(0, 1fr); }
+  .panel {
+    gap: var(--space-4);
+    padding: max(var(--space-5), calc(var(--safe-t) + var(--space-3))) var(--space-6) max(var(--space-4), calc(var(--safe-b) + var(--space-3))) max(var(--space-6), calc(var(--safe-l) + var(--space-3)));
+  }
+  .wordmark { font-size: 1.4rem; }
+  h1 { font-size: clamp(1.4rem, .9rem + 1.6vw, 1.85rem); }
+  .sub { margin-top: var(--space-3); font-size: var(--text-sm); }
+  .pitch .btn { margin-top: var(--space-5); min-height: 46px; }
+  .pool-foot { left: var(--space-3); right: max(var(--space-3), var(--safe-r)); bottom: max(var(--space-3), var(--safe-b)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
+}
