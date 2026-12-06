@@ -1,30 +1,25 @@
-import { TAU, rand, gauss, clamp, angleDiff } from '../util.js';
+import { TAU, rand, gauss, clamp, angleDiff, plural } from '../util.js';
 import { SPINE_POINTS as N, JELLY, randomGenome, sanitizeGenome, mutate, changes } from './genome.js';
 import { inheritTraits, traitById } from './traits.js';
-import { HANDLES, randomGenus, epithet, binomial, cleanName } from './names.js';
+import { WILD, randomGenus, wildSpecies, binomial, cleanName } from './names.js';
+import { TREATS, PLAIN, PEARL, KRILL } from './treats.js';
 
 export const POOL_RADIUS = 420; // world units; creatures are 20 to 56 long
 export const DAY = 20;          // real seconds per world day
 const R = POOL_RADIUS;
 const CAP = 64;
+const RELEASE_LIMIT = CAP + 16; // designs are still accepted a little past CAP, then the pool is full
 const FOOD_MAX = 190;    // natural food stops growing here
 const FOOD_LIMIT = 320;  // treats can add food past FOOD_MAX, up to this
-const MINE_KEPT = 8;     // your families that are remembered after they die out
 const SEED_BOOST = 40;   // the first families have lived long enough to pick up some traits
 const PEARL_BOOST = 30;  // how much a moon pearl raises the odds of new traits
 const PEARL_BIRTHS = 3;  // how many young a moon pearl affects
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 const MIN_FAMILIES = 6;  // below this, or below 26 creatures, new designs arrive
 const FAMILY_MAX = 26;   // a family stops breeding at this size, so no single design takes over the pool
 
-// Food kinds. Treats are noticed from farther away and chased before plain food.
-const PLAIN = 0, KRILL = 1, PEARL = 2;
+// How much farther away each food kind is noticed, squared.
 const PULL2 = [1, 1.8 ** 2, 2.6 ** 2];
-export const TREAT_FOOD = {
-  bloom: { kind: PLAIN, count: 46, spread: 55 },
-  krill: { kind: KRILL, count: 8, spread: 24 },
-  pearl: { kind: PEARL, count: 1, spread: 0 },
-};
 
 export function ageText(age) {
   const hours = (age / DAY) * 24;
@@ -66,7 +61,6 @@ function inPool(x, y) {
   return d > max ? { x: (x * max) / d, y: (y * max) / d } : { x, y };
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // Saved values are untrusted: anything that is not a finite number in range falls back.
 const num = (v, lo, hi, fallback = lo) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
 const word = (v, pattern, fallback) => (typeof v === 'string' && pattern.test(v) ? v : fallback);
@@ -74,6 +68,7 @@ const word = (v, pattern, fallback) => (typeof v === 'string' && pattern.test(v)
 /**
  * The pool simulation. Restores from `saved` (an earlier snapshot()) when it is valid,
  * otherwise starts a new pool. onEvent receives births, deaths, releases and other news.
+ * Families keep their id for good; creature and food ids are only unique while the pool runs.
  */
 export function createWorld({ onEvent, saved = null }) {
   const families = [];
@@ -83,26 +78,21 @@ export function createWorld({ onEvent, saved = null }) {
   let time = 41 * DAY;
   let foodClock = 0;
   let releaseClock = 0;
-  let nextId = 1;
+  let nextId = 1, nextFamilyId = 1, nextFoodId = 1;
 
   const day = () => Math.floor(time / DAY);
 
-  function newFamily({ by, startDay, genus = randomGenus(), species = epithet(by.replace('@', '')), base = randomGenome(), mine = false, gone = false, gen = 0 }) {
-    const fam = { genus, species, by, startDay, base, mine, gone, gen, alive: 0 };
+  function newFamily({ by = WILD, startDay, genus = randomGenus(), species = wildSpecies(), base = randomGenome(), gen = 0, id = nextFamilyId }) {
+    const fam = { id, genus, species, by, startDay, base, gone: false, gen, alive: 0 };
+    nextFamilyId = Math.max(nextFamilyId, id + 1);
     families.push(fam);
     return fam;
   }
 
-  // Extinct families are dropped, except your own most recent ones.
-  function forget(fam) {
-    if (!fam.mine) {
-      families.splice(families.indexOf(fam), 1);
-      return;
-    }
-    const mine = families.filter((f) => f.mine);
-    const oldest = mine.length > MINE_KEPT && mine.find((f) => f.gone);
-    if (oldest) families.splice(families.indexOf(oldest), 1);
-  }
+  const addFood = (x, y, kind) => {
+    const at = inPool(x, y);
+    food.push({ id: nextFoodId++, x: at.x, y: at.y, eaten: false, spin: rand(TAU), kind });
+  };
 
   function spawn(fam, g, parentG, x, y, generation, age, heading = rand(TAU)) {
     const c = {
@@ -188,7 +178,7 @@ export function createWorld({ onEvent, saved = null }) {
     const parts = fresh
       ? [{ tier: fresh.tier }, ' A ', { i: binomial(c.fam) }, ` was born with ${fresh.gain}.`]
       : ['A ', { i: binomial(c.fam) }, ` was born, generation ${child.generation}.`];
-    onEvent({ kind: 'birth', tier: fresh?.tier, fam: c.fam, creature: child, parts });
+    onEvent({ kind: 'birth', tier: fresh?.tier, trait: fresh?.id, fam: c.fam, creature: child, parts });
   }
 
   function growFood(dt) {
@@ -199,8 +189,7 @@ export function createWorld({ onEvent, saved = null }) {
       foodClock -= 1;
       if (food.length >= FOOD_MAX) continue;
       const p = patches[Math.floor(rand(patches.length))];
-      const at = inPool(Math.cos(p.a) * p.r + gauss() * 115, Math.sin(p.a) * p.r + gauss() * 115);
-      food.push({ x: at.x, y: at.y, eaten: false, spin: rand(TAU), kind: PLAIN });
+      addFood(Math.cos(p.a) * p.r + gauss() * 115, Math.sin(p.a) * p.r + gauss() * 115, PLAIN);
     }
   }
 
@@ -222,7 +211,7 @@ export function createWorld({ onEvent, saved = null }) {
         if (c.fam.alive === 0 && !c.fam.gone) {
           c.fam.gone = true;
           onEvent({ kind: 'extinct', fam: c.fam, parts: ['The ', { i: binomial(c.fam) }, ` family died out after ${plural(c.fam.gen, 'generation')}.`] });
-          forget(c.fam);
+          families.splice(families.indexOf(c.fam), 1);
         }
       }
     }
@@ -231,33 +220,33 @@ export function createWorld({ onEvent, saved = null }) {
       if (food[i].eaten) { food[i] = food[food.length - 1]; food.pop(); }
     }
 
-    // Stand-in for other people's designs until the shared server exists.
+    // When the pool runs low on families, a wild one drifts in so it never empties.
     releaseClock -= dt;
     if (releaseClock <= 0 && creatures.length < CAP && (creatures.length < 26 || livingFamilies() < MIN_FAMILIES)) {
       releaseClock = 10;
       const p = randomPoint(R * 0.6);
-      const fam = newFamily({ by: HANDLES[Math.floor(rand(HANDLES.length))], startDay: day() });
-      spawn(fam, fam.base, null, p.x, p.y, 1, 0);
-      onEvent({ kind: 'release', fam, parts: [`${fam.by} released a new creature, `, { i: binomial(fam) }, '.'] });
+      const fam = newFamily({ startDay: day() });
+      const c = spawn(fam, fam.base, null, p.x, p.y, 1, 0);
+      onEvent({ kind: 'release', fam, creature: c, parts: ['A wild ', { i: binomial(fam) }, ' drifted in on the tide.'] });
     }
   }
 
+  // A designer's creature starts a new family. Returns null when the pool is full.
   function release(genome, by, genus, species) {
-    const fam = newFamily({ by, genus, species, base: genome, mine: true, startDay: day() });
+    if (creatures.length >= RELEASE_LIMIT) return null;
+    const g = sanitizeGenome(genome);
+    const fam = newFamily({ by, genus, species, base: g, startDay: day() });
     const p = randomPoint(R * 0.45);
-    const c = spawn(fam, genome, null, p.x, p.y, 1, 0);
+    const c = spawn(fam, g, null, p.x, p.y, 1, 0);
     c.energy = 1;
-    onEvent({ kind: 'release', fam, parts: ['You released ', { i: binomial(fam) }, ' into the pool.'] });
+    onEvent({ kind: 'release', fam, creature: c, parts: [`${by} released `, { i: binomial(fam) }, ' into the pool.'] });
     return c;
   }
 
-  // Drops a treat (a key of TREAT_FOOD) into the water around a point.
+  // Drops a treat (a key of TREATS) into the water around a point.
   function feed(treat, x, y) {
-    const t = TREAT_FOOD[treat];
-    for (let k = 0; k < t.count && food.length < FOOD_LIMIT; k++) {
-      const at = inPool(x + gauss() * t.spread, y + gauss() * t.spread);
-      food.push({ x: at.x, y: at.y, eaten: false, spin: rand(TAU), kind: t.kind });
-    }
+    const t = TREATS[treat].food;
+    for (let k = 0; k < t.count && food.length < FOOD_LIMIT; k++) addFood(x + gauss() * t.spread, y + gauss() * t.spread, t.kind);
   }
 
   function relativeNear(c) {
@@ -281,9 +270,9 @@ export function createWorld({ onEvent, saved = null }) {
   function snapshot() {
     const index = new Map(families.map((f, i) => [f, i]));
     return {
-      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock,
+      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock, nextFamilyId,
       patches: patches.map(({ a, r, w }) => ({ a, r, w })),
-      families: families.map(({ genus, species, by, startDay, base, mine, gone, gen }) => ({ genus, species, by, startDay, base, mine, gone, gen })),
+      families: families.map(({ id, genus, species, by, startDay, base, gen }) => ({ id, genus, species, by, startDay, base, gen })),
       creatures: creatures.map((c) => ({
         f: index.get(c.fam), g: c.g, generation: c.generation, age: c.age, life: c.life, energy: c.energy,
         repro: c.repro, blessed: c.blessed, note: c.note, heading: c.heading, x: c.spine[0].x, y: c.spine[0].y,
@@ -298,18 +287,23 @@ export function createWorld({ onEvent, saved = null }) {
     time = num(s.time, 0, 1e9, time);
     foodClock = num(s.foodClock, 0, 1);
     releaseClock = num(s.releaseClock, 0, 10);
+    nextFamilyId = Math.floor(num(s.nextFamilyId, 1, 1e12, 1));
     if (Array.isArray(s.patches) && s.patches.length === patches.length) {
       s.patches.forEach((p, i) => { patches[i] = { a: num(p?.a, -1e6, 1e6), r: num(p?.r, R * 0.15, R * 0.65), w: num(p?.w, -0.06, 0.06) }; });
     }
+    const ids = new Set();
     const fams = s.families.slice(0, 400).map((f) => {
       if (!f || typeof f !== 'object') return null;
-      const mine = f.mine === true, handle = cleanName(f.by);
+      const handle = cleanName(f.by), saved = Math.floor(num(f.id, 1, 1e12, 0));
+      const id = saved && !ids.has(saved) ? saved : nextFamilyId;
+      ids.add(id);
       return newFamily({
-        by: mine && f.by === 'you' ? 'you' : handle ? `@${handle}` : 'someone',
+        id,
+        by: f.by !== WILD && handle ? `@${handle}` : WILD,
         startDay: Math.floor(num(f.startDay, 0, 1e7)),
         genus: word(f.genus, /^[A-Z][a-z]{1,23}$/, randomGenus()),
         species: word(f.species, /^[a-z]{1,24}$/, 'ignoti'),
-        base: sanitizeGenome(f.base), mine, gone: f.gone === true, gen: Math.floor(num(f.gen, 0, 1e7)),
+        base: sanitizeGenome(f.base), gen: Math.floor(num(f.gen, 0, 1e7)),
       });
     });
     for (const c of s.creatures.slice(0, CAP)) {
@@ -326,22 +320,18 @@ export function createWorld({ onEvent, saved = null }) {
     }
     if (Array.isArray(s.food)) {
       for (const f of s.food.slice(0, FOOD_LIMIT)) {
-        if (!Array.isArray(f)) continue;
-        const at = inPool(num(f[0], -R, R, 0), num(f[1], -R, R, 0));
-        food.push({ x: at.x, y: at.y, eaten: false, spin: rand(TAU), kind: Math.round(num(f[2], PLAIN, PEARL)) });
+        if (Array.isArray(f)) addFood(num(f[0], -R, R, 0), num(f[1], -R, R, 0), Math.round(num(f[2], PLAIN, PEARL)));
       }
     }
-    // Families that came back with no living members are only kept if they are yours.
-    for (const fam of [...families]) if (!fam.alive && !fam.mine) families.splice(families.indexOf(fam), 1);
+    // Families that came back with no living members are gone.
+    for (const fam of [...families]) if (!fam.alive) families.splice(families.indexOf(fam), 1);
     return creatures.length > 0;
   }
 
-  // Seed the pool with eight families that have been evolving for a while.
+  // Seed a new pool with eight wild families that have been evolving for a while.
   function seed() {
-    const handles = [...HANDLES];
     for (let f = 0; f < 8; f++) {
-      const by = handles.splice(Math.floor(rand(handles.length)), 1)[0];
-      const fam = newFamily({ by, startDay: Math.floor(rand(3, 38)) });
+      const fam = newFamily({ startDay: Math.floor(rand(3, 38)) });
       fam.base.traits = inheritTraits([], SEED_BOOST);
       const generation = Math.floor(rand(14, 230)), count = 5 + Math.floor(rand(4));
       for (let k = 0; k < count; k++) {
@@ -355,8 +345,9 @@ export function createWorld({ onEvent, saved = null }) {
   if (!restored) {
     families.length = creatures.length = food.length = 0;
     time = 41 * DAY;
+    nextFamilyId = 1;
     seed();
   }
 
-  return { creatures, food, families, restored, simulate, release, feed, relativeNear, livingFamilies, day, snapshot };
+  return { creatures, food, families, restored, simulate, release, feed, relativeNear, livingFamilies, day, time: () => time, snapshot };
 }

@@ -1,0 +1,13 @@
+{
+  "name": "petri",
+  "version": "2.0.0",
+  "description": "A shared rock pool where every creature was designed by someone, then left to evolve.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/main.js",
+    "test": "node --test tests/"
+  }
+}

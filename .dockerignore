@@ -1,0 +1,9 @@
+.git
+.dev
+.claude
+CLAUDE.md
+CLAUDE.local.md
+data
+tests
+node_modules
+.env

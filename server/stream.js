@@ -1,0 +1,93 @@
+import { encodeFamily, encodeCreature, encodeFood, encodePoses } from '../web/src/sim/wire.js';
+
+const MAX_BUFFER = 512 * 1024; // a viewer this far behind is dropped; their browser reconnects and starts fresh
+
+const frame = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+const encodeEvent = (e) => ({ kind: e.kind, tier: e.tier, fam: e.fam?.id, c: e.creature?.id, parts: e.parts, at: e.at });
+
+/**
+ * The live view of the pool, sent as server-sent events. A new viewer gets the whole pool once
+ * ("init"), then every viewer gets the same small update ("tick") a few times a second.
+ */
+export function createStream({ world, maxViewers = 500, maxPerAddress = 12 }) {
+  const viewers = new Set();
+  const perAddress = new Map();
+  let creatureIds = new Set(), foodIds = new Set(), familyIds = new Set(world.families.map((f) => f.id));
+  let events = [], lastWatching = -1;
+
+  function connect(req, res, ip) {
+    if (viewers.size >= maxViewers || (perAddress.get(ip) ?? 0) >= maxPerAddress) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '30' }).end('The pool is busy. Try again soon.');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    res.write(frame('init', {
+      t: world.time(), w: viewers.size + 1,
+      families: world.families.map(encodeFamily), creatures: world.creatures.map(encodeCreature), food: world.food.map(encodeFood),
+    }));
+    const viewer = { res, ip };
+    viewers.add(viewer);
+    perAddress.set(ip, (perAddress.get(ip) ?? 0) + 1);
+    res.on('close', () => {
+      viewers.delete(viewer);
+      const n = perAddress.get(ip) - 1;
+      if (n > 0) perAddress.set(ip, n);
+      else perAddress.delete(ip);
+    });
+  }
+
+  const event = (e) => { events.push(encodeEvent(e)); };
+
+  // Works out what changed since the last tick and sends it to everyone watching.
+  function broadcast() {
+    const msg = { t: world.time(), p: encodePoses(world.creatures) };
+
+    const nowCreatures = new Set(), born = [];
+    for (const c of world.creatures) {
+      nowCreatures.add(c.id);
+      if (!creatureIds.has(c.id)) born.push(c);
+    }
+    const gone = [...creatureIds].filter((id) => !nowCreatures.has(id));
+    creatureIds = nowCreatures;
+
+    const newFamilies = [];
+    for (const c of born) {
+      if (!familyIds.has(c.fam.id)) {
+        familyIds.add(c.fam.id);
+        newFamilies.push(encodeFamily(c.fam));
+      }
+    }
+    if (familyIds.size > world.families.length * 2 + 50) familyIds = new Set(world.families.map((f) => f.id));
+
+    const nowFood = new Set(), added = [];
+    for (const f of world.food) {
+      nowFood.add(f.id);
+      if (!foodIds.has(f.id)) added.push(encodeFood(f));
+    }
+    const eaten = [...foodIds].filter((id) => !nowFood.has(id));
+    foodIds = nowFood;
+
+    if (newFamilies.length) msg.f = newFamilies;
+    if (born.length) msg.b = born.map(encodeCreature);
+    if (gone.length) msg.g = gone;
+    if (added.length) msg.fa = added;
+    if (eaten.length) msg.fe = eaten;
+    if (events.length) msg.e = events;
+    events = [];
+    if (viewers.size !== lastWatching) msg.w = lastWatching = viewers.size;
+    if (!viewers.size) return;
+
+    const data = frame('tick', msg);
+    for (const { res } of viewers) {
+      if (res.writableLength > MAX_BUFFER) res.destroy();
+      else res.write(data);
+    }
+  }
+
+  function close() {
+    for (const { res } of viewers) res.end();
+  }
+
+  return { connect, event, broadcast, close, watching: () => viewers.size };
+}

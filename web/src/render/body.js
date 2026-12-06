@@ -1,5 +1,5 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, RAY, JELLY } from '../sim/genome.js';
+import { SPINE_POINTS as N, RAY, JELLY, tentacleCount } from '../sim/genome.js';
 import { jellyPulse } from '../sim/world.js';
 
 // Where pairs of fins sit along the spine, by form and number of pairs. Jellies have none.
@@ -135,7 +135,7 @@ export function addWhip(ctx, c) {
 
 // A jelly's tentacles hang from under the back of its bell and sway as it drifts.
 export function addTentacles(ctx, c) {
-  const S = c.S, r = bellRadius(c.g), n = 4 + 2 * c.g.fins;
+  const S = c.S, r = bellRadius(c.g), n = tentacleCount(c.g);
   for (let j = 0; j < n; j++) {
     const side = (j / (n - 1)) * 2 - 1;
     let px = S[1].x + S[1].nx * side * r * 0.7, py = S[1].y + S[1].ny * side * r * 0.7;

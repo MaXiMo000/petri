@@ -15,6 +15,7 @@
   --seaglass-hover: #A5E1D0;
   --seaglass-ink: #0D2A27;
   --line-on-sand: rgba(29, 50, 50, .14);
+  --error: #8E3320;
 
   --font: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --text-xs: .8125rem;
@@ -166,6 +167,10 @@ h1 { font-size: var(--h1); font-weight: 700; letter-spacing: -0.032em; line-heig
 .stats { color: var(--foam-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-wrap: pretty; }
 .panel-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
 .panel-title { font-size: var(--text-sm); font-weight: 700; color: var(--foam-muted); }
+.panel-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+.panel-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.link-quiet { margin-left: 0; color: var(--foam-muted); font-size: var(--text-sm); font-weight: 500; }
+@media (hover: hover) { .link-quiet:hover { color: var(--foam); } }
 
 /* Your families */
 .mine-list { display: grid; gap: var(--space-1); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
@@ -221,6 +226,7 @@ h1 { font-size: var(--h1); font-weight: 700; letter-spacing: -0.032em; line-heig
 .chip-event { color: var(--foam-muted); }
 .chip-event .tier { margin-right: 2px; }
 .chip-drop { color: var(--foam); }
+.chip-status { color: var(--foam); }
 .chip-drop .link + .link { margin-left: var(--space-3); }
 .pool.is-dropping #pool-creatures { cursor: crosshair; }
 

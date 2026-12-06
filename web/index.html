@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="styles/designer.css">
 <link rel="stylesheet" href="styles/treats.css">
 <link rel="stylesheet" href="styles/guide.css">
+<link rel="stylesheet" href="styles/records.css">
 <script type="module" src="src/main.js"></script>
 </head>
 <body>
@@ -30,12 +31,18 @@
       </div>
     </div>
     <section class="mine" id="mine" aria-labelledby="mine-title" hidden>
-      <h2 class="panel-title" id="mine-title">Your families</h2>
+      <div class="panel-row">
+        <h2 class="panel-title" id="mine-title">Your families</h2>
+        <button class="link link-quiet" id="my-page" type="button" hidden>Your designer page</button>
+      </div>
       <ul class="mine-list" id="mine-list"></ul>
     </section>
     <div class="panel-foot">
       <p class="stats" id="stats"></p>
-      <button class="btn btn-ghost" id="guide-open" type="button">Field guide <span class="count" id="guide-count" aria-hidden="true"></span></button>
+      <div class="panel-buttons">
+        <button class="btn btn-ghost" id="guide-open" type="button">Field guide <span class="count" id="guide-count" aria-hidden="true"></span></button>
+        <button class="btn btn-ghost" id="records-open" type="button">Records</button>
+      </div>
     </div>
   </aside>
 
@@ -44,6 +51,7 @@
     <canvas class="layer" id="pool-creatures" role="img" aria-label="Live view of every creature in the pool"></canvas>
     <p class="pool-brand wordmark" aria-hidden="true">Petri</p>
     <div class="pool-foot">
+      <p class="chip chip-status" id="status" role="status" hidden></p>
       <p class="chip chip-event" id="event" hidden></p>
       <p class="chip" id="pick-hint"><span id="hint-verb">Click</span> any creature to follow it. <button class="link" id="pick" type="button">Pick one for me</button></p>
       <p class="chip chip-drop" id="drop-hint" hidden><span id="drop-text"></span> <button class="link" id="drop-random" type="button">Drop it anywhere</button> <button class="link" id="drop-cancel" type="button">Cancel</button></p>
@@ -63,6 +71,7 @@
         <p class="card-news" hidden></p>
         <p class="card-change"></p>
         <p class="card-family"></p>
+        <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button></p>
         <div class="card-actions">
           <button class="btn btn-ink card-follow" type="button">Stop following</button>
           <button class="btn btn-line card-close" type="button">Close</button>
@@ -177,14 +186,15 @@
           <div class="field">
             <label class="label" for="f-designer">Your name</label>
             <input class="text-input" id="f-designer" name="designer" type="text" maxlength="16" autocomplete="nickname" autocapitalize="off" spellcheck="false" placeholder="mira" aria-describedby="hint-designer">
-            <p class="hint" id="hint-designer">Shown as the designer. Letters and numbers only.</p>
+            <p class="hint" id="hint-designer">Shown on your public designer page. Letters and numbers only. The name stays yours on this browser.</p>
           </div>
         </section>
       </div>
     </div>
 
     <footer class="designer-foot">
-      <p class="hint">Your creature starts a new family in the pool.</p>
+      <p class="designer-error" role="alert" hidden></p>
+      <p class="hint">Your creature starts a new family in the pool everyone shares.</p>
       <div class="designer-actions">
         <button class="btn btn-line" type="button" data-dismiss>Cancel</button>
         <button class="btn btn-ink" type="submit" value="release">Release into the pool</button>
@@ -261,6 +271,51 @@
       <h3 class="guide-tier-title" id="tier-mythic"><span class="tier tier-mythic">Mythic</span></h3>
       <ul class="guide-list" data-tier="mythic"></ul>
     </section>
+  </div>
+</dialog>
+
+<dialog class="modal sheet sheet-wide" id="records" aria-labelledby="records-title">
+  <header class="modal-head">
+    <h2 id="records-title">Pool records</h2>
+    <button class="icon-btn" type="button" data-dismiss aria-label="Close">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="sheet-body">
+    <p class="sheet-intro records-intro">Everyone shares this pool. These are its biggest families and longest lines so far.</p>
+    <div class="records-grid">
+      <section class="rec-section" aria-labelledby="rec-biggest">
+        <h3 class="rec-title" id="rec-biggest">Biggest families now</h3>
+        <ol class="rec-list" data-list="biggest"></ol>
+      </section>
+      <section class="rec-section" aria-labelledby="rec-longest">
+        <h3 class="rec-title" id="rec-longest">Longest lines</h3>
+        <ol class="rec-list" data-list="longest"></ol>
+      </section>
+      <section class="rec-section" aria-labelledby="rec-designers">
+        <h3 class="rec-title" id="rec-designers">Top designers</h3>
+        <ol class="rec-list" data-list="designers"></ol>
+      </section>
+      <section class="rec-section" aria-labelledby="rec-rare">
+        <h3 class="rec-title" id="rec-rare">Latest rare births</h3>
+        <ol class="rec-list" data-list="rare"></ol>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal sheet" id="profile" aria-labelledby="profile-title">
+  <header class="modal-head">
+    <h2 id="profile-title"></h2>
+    <button class="icon-btn" type="button" data-dismiss aria-label="Close">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="sheet-body">
+    <p class="sheet-intro profile-summary"></p>
+    <p class="profile-traits" hidden></p>
+    <h3 class="rec-title profile-families-title">Families</h3>
+    <ul class="rec-list profile-list"></ul>
   </div>
 </dialog>
 </body>

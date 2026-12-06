@@ -1,6 +1,6 @@
 import { describe } from '../sim/genome.js';
 import { TIER_NAMES, rarityOf, traitById } from '../sim/traits.js';
-import { binomial } from '../sim/names.js';
+import { WILD, binomial } from '../sim/names.js';
 import { ageText } from '../sim/world.js';
 import { computeBody } from '../render/body.js';
 import { drawCreature, drawShadow } from '../render/creature.js';
@@ -10,13 +10,15 @@ import { setText } from './dom.js';
  * The card for the creature you are watching. It owns the selection: opening it selects
  * and follows a creature, closing it lets the camera drift back to the whole pool.
  * onOpen(creature) runs as it opens and returns a short note for the card, or ''.
+ * onProfile(handle) opens the page of the creature's designer.
  */
-export function createCard({ root, view, world, scene, returnFocus, onOpen }) {
+export function createCard({ root, view, world, scene, returnFocus, onOpen, onProfile }) {
   const q = (sel) => root.querySelector(sel);
   const el = {
     portrait: q('.card-portrait'), name: q('.card-name'), binomial: q('.card-binomial'), who: q('.card-who'),
     desc: q('.card-desc'), change: q('.card-change'), family: q('.card-family'), follow: q('.card-follow'), close: q('.card-close'),
     rarity: q('.card-rarity'), tier: q('.card-rarity .tier'), traits: q('.card-traits'), news: q('.card-news'),
+    by: q('.card-by'), designer: q('.card-designer'),
   };
   const pctx = el.portrait.getContext('2d');
   const pool = root.parentElement;
@@ -61,11 +63,14 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen }) {
     el.news.hidden = !news;
     setText(el.news, news);
     setText(el.desc, describe(c.g));
-    setText(el.change, c.note ?? (fam.mine ? 'First of its family. You designed it.' : `First of its family, designed by ${fam.by}.`));
+    const wild = fam.by === WILD;
+    setText(el.change, c.note ?? (wild ? 'First of its family. Nobody designed it.' : fam.mine ? 'First of its family. You designed it.' : 'First of its family.'));
     const living = others === 0
       ? (c.alive ? 'It is the last of its family.' : 'Its family has died out.')
       : `${others} other${others === 1 ? '' : 's'} of its family ${others === 1 ? 'is' : 'are'} alive.`;
-    setText(el.family, `${living} The family began on day ${fam.startDay} ${fam.mine ? 'with your design' : `with a design by ${fam.by}`}.`);
+    setText(el.family, `${living} The family began on day ${fam.startDay}${wild ? ', when it drifted in on the tide' : ''}.`);
+    el.by.hidden = wild;
+    setText(el.designer, fam.mine ? `${fam.by} (you)` : fam.by);
     if (c.alive) {
       el.follow.hidden = false;
       setText(el.follow, view.following ? 'Stop following' : 'Follow');
@@ -133,6 +138,7 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen }) {
     update();
   });
   el.close.addEventListener('click', () => { close(); returnFocus.focus(); });
+  el.designer.addEventListener('click', () => { if (view.selected) onProfile(view.selected.fam.by); });
 
   return { open, close, measure, renderPortrait, tick };
 }

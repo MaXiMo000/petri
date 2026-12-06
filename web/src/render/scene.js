@@ -1,4 +1,5 @@
-import { TAU, clock, reduceMotion } from '../util.js';
+import { TAU } from '../util.js';
+import { clock, reduceMotion } from '../media.js';
 import { POOL_RADIUS as R } from '../sim/world.js';
 import { computeBody } from './body.js';
 import { drawCreature, drawShadow, drawFood } from './creature.js';

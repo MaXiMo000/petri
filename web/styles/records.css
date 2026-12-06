@@ -1,0 +1,34 @@
+/* Pool records and designer pages: lists of families and designers on sand. */
+
+.records-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-5); margin-top: var(--space-5); }
+.rec-title { margin: 0 0 var(--space-3); font-size: var(--text-base); font-weight: 700; letter-spacing: -0.01em; }
+.rec-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.rec-empty { padding: var(--space-3) 0; color: var(--ink-muted); font-size: var(--text-sm); text-wrap: pretty; }
+
+/* Family and designer rows take the sand colors inside a sheet. */
+.modal .fam { border-color: rgba(29, 50, 50, .1); background: var(--sand-light); color: var(--ink); }
+.modal .fam-meta { color: var(--ink-muted); }
+.modal .fam-meta i { font-style: italic; }
+@media (hover: hover) { .modal button.fam:not(:disabled):hover { background: #F4ECD8; border-color: rgba(29, 50, 50, .2); } }
+.fam-handle, .fam-trait { font-style: normal; }
+.fam-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--sand-light);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.fam .tier { flex: none; }
+
+.profile-traits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.profile-traits-label { margin-right: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); }
+.profile-families-title { margin-top: var(--space-6); }
+
+@media (max-width: 680px) {
+  .records-grid { grid-template-columns: minmax(0, 1fr); }
+}

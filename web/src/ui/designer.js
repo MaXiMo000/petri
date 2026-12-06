@@ -25,7 +25,8 @@ const NO_RIPPLES = new Float32Array(16);
 
 /**
  * The "Design a creature" dialog: a live preview swimming in pool water plus the controls.
- * onRelease(genome, by, genus, species) runs when the person releases their design.
+ * onRelease(genome, handle, genus) sends the design to the pool and resolves to
+ * { ok } or { ok: false, error }; the dialog stays open with the message when it fails.
  */
 export function createDesigner({ dialog, onRelease }) {
   const form = dialog.querySelector('form');
@@ -39,7 +40,8 @@ export function createDesigner({ dialog, onRelease }) {
   const pet = { g: null, phase: 0, angle: 0, spine: null, scale: 0 };
   const tailField = dialog.querySelector('.field-tail'), finsLegend = dialog.querySelector('.legend-fins');
   const finLabels = [...form.querySelectorAll('input[name="fins"] + span')], ciliaLabel = dialog.querySelector('.label-cilia');
-  let genus = randomGenus(), shownForm = -1;
+  const releaseButton = dialog.querySelector('button[value="release"]'), errorOut = dialog.querySelector('.designer-error');
+  let genus = randomGenus(), shownForm = -1, releasing = false;
   let water = null, waterTried = false, W = 0, H = 0, dpr = 1;
   f.designer.value = cleanName(load(NAME_KEY));
 
@@ -133,9 +135,38 @@ export function createDesigner({ dialog, onRelease }) {
     water?.resize(W, H, Math.min(dpr, 1.5));
   }
 
+  function showError(message) {
+    errorOut.hidden = !message;
+    errorOut.textContent = message;
+  }
+
+  async function release() {
+    const name = cleanName(f.designer.value);
+    if (!name) {
+      showError('Add your name so people know who designed it.');
+      f.designer.focus();
+      return;
+    }
+    save(NAME_KEY, name);
+    releasing = true;
+    releaseButton.disabled = true;
+    releaseButton.textContent = 'Releasing…';
+    const result = await onRelease(readForm(), name, genus);
+    releasing = false;
+    releaseButton.disabled = false;
+    releaseButton.textContent = 'Release into the pool';
+    if (!result.ok) {
+      showError(result.error);
+      return;
+    }
+    pet.g = null; // the next design starts fresh
+    dialog.close('release');
+  }
+
   function open() {
     if (!pet.g) surprise();
     else { genus = randomGenus(); sync(); }
+    showError('');
     dialog.returnValue = '';
     dialog.showModal();
     measure();
@@ -170,13 +201,11 @@ export function createDesigner({ dialog, onRelease }) {
   form.addEventListener('input', sync);
   dialog.querySelector('.preview-surprise').addEventListener('click', surprise);
   for (const button of dialog.querySelectorAll('[data-dismiss]')) button.addEventListener('click', () => dialog.close('cancel'));
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue !== 'release') return;
-    const name = cleanName(f.designer.value);
-    save(NAME_KEY, name);
-    onRelease(readForm(), name ? `@${name}` : 'you', genus, species());
-    pet.g = null; // the next design starts fresh
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!releasing) release();
   });
+  f.designer.addEventListener('input', () => showError(''));
   new ResizeObserver(measure).observe(box);
 
   return { open, render, isOpen: () => dialog.open };

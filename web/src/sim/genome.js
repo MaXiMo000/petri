@@ -2,10 +2,11 @@ import { rand, clamp, andList } from '../util.js';
 import { cleanTraits, inheritTraits, traitById } from './traits.js';
 
 export const SPINE_POINTS = 10;
-export const COLOR_COUNT = 7;
+const COLOR_COUNT = 7;
 
 // Body forms.
-export const FISH = 0, RAY = 1, JELLY = 2;
+const FISH = 0;
+export const RAY = 1, JELLY = 2;
 const NOUNS = ['fish', 'ray', 'jelly'];
 
 export const colorIndex = (g) => Math.min(COLOR_COUNT - 1, Math.floor(g.hue * COLOR_COUNT));

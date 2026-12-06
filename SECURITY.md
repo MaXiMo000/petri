@@ -9,15 +9,22 @@ version or commit you tested.
 
 ## Scope
 
-Petri is a static web page. The pool runs in each visitor's browser, there are no accounts, and
-nothing a visitor enters is sent to a server. The pool, the day's treats and the field guide are
-saved only in the visitor's own browser.
+Petri is one Node server that runs a shared pool and serves the page. There are no accounts and
+no passwords. Each browser makes a random visitor key that keeps its designer names and daily
+treats its own. Designer names, the families people release and their history are public.
 
 ## Protections
 
-- Designer names are reduced to lowercase letters and digits before they are used anywhere.
-- Text from the simulation is always written to the page as plain text, never as HTML.
-- Every gene from a design is clamped to a fixed range before it enters the pool.
-- Saved data is checked field by field when the page loads. Anything out of range is clamped, and
-  a save that cannot be used is ignored.
+- Visitor keys are only stored as hashes.
+- Every request is checked on the server: genes are clamped to fixed ranges, designer names are
+  reduced to lowercase letters and digits and checked against a list of names that are not
+  allowed, and creature names must be ones the designer can produce.
+- Releases and treats are limited per visitor and per network address, per day.
+- The API only accepts small JSON bodies with a custom header, which other sites cannot send
+  from a visitor's browser.
+- The number of live viewers is capped overall and per network address, and viewers that fall
+  far behind are disconnected.
+- Saved data is checked field by field when the server starts and when the page reads it.
+- Pages are served with a strict Content Security Policy and other security headers. Text from
+  the pool is always written to the page as plain text, never as HTML.
 - The page loads no third-party scripts. The only outside request is for the web font.

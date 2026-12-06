@@ -1,7 +1,7 @@
 import { pick } from '../util.js';
 
 // Rarity tiers, lowest first.
-export const TIERS = ['common', 'uncommon', 'rare', 'mythic'];
+const TIERS = ['common', 'uncommon', 'rare', 'mythic'];
 export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', mythic: 'Mythic' };
 
 /**

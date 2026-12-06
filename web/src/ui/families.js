@@ -1,61 +1,76 @@
-import { colorIndex } from '../sim/genome.js';
+import { plural } from '../util.js';
 import { binomial } from '../sim/names.js';
-import { PALETTE } from '../render/creature.js';
-import { el, setText } from './dom.js';
+import { setText } from './dom.js';
+import { familyRow, familyStatus } from './family-row.js';
 
 const SHOWN = 4;
 
-/** "Your families" in the side panel: the families you designed, newest first, each a way to watch it. */
-export function createFamilies({ root, list, world, onWatch }) {
-  const rows = new Map(); // family -> its row
+/**
+ * "Your families" in the side panel: the families this browser released, newest first. Living
+ * ones come from the live pool; the rest from the server's records. refresh(report) runs whenever
+ * the live stream connects; with report it tells onAway what happened since the last visit.
+ */
+export function createFamilies({ root, list, mine, pool, call, onWatch, onAway }) {
+  const rows = new Map(); // family id -> its row
+  const records = new Map();
   let clock = 0;
 
   // The family's youngest generation is where its story is going.
-  function youngest(fam) {
+  function youngest(id) {
     let best = null;
-    for (const c of world.creatures) if (c.fam === fam && (!best || c.generation > best.generation)) best = c;
+    for (const c of pool.creatures) if (c.fam.id === id && (!best || c.generation > best.generation)) best = c;
     return best;
   }
 
-  function row(fam) {
-    const button = el('button', 'fam');
-    button.type = 'button';
-    const dot = el('span', 'fam-dot');
-    dot.setAttribute('aria-hidden', 'true');
-    dot.style.setProperty('--dot', `rgb(${PALETTE[colorIndex(fam.base)].rgb.join(',')})`);
-    const text = el('span', 'fam-text');
-    const meta = el('span', 'fam-meta');
-    text.append(el('i', 'fam-name', binomial(fam)), meta);
-    button.append(dot, text);
-    button.addEventListener('click', () => {
-      const c = youngest(fam);
-      if (c) onWatch(c);
-    });
-    const li = el('li');
-    li.append(button);
-    return { li, button, meta };
+  function status(r) {
+    const live = pool.family(r.id);
+    if (live) return { text: `${live.alive} alive, generation ${live.gen}`, alive: true };
+    const rec = records.get(r.id);
+    return { text: rec ? familyStatus({ ...rec, alive: 0 }) : 'Not in the pool now', alive: false };
   }
 
-  function tick(dt) {
-    clock -= dt;
-    if (clock > 0) return;
-    clock = 1;
-    const mine = world.families.filter((f) => f.mine).slice(-SHOWN).reverse();
-    root.hidden = mine.length === 0;
-    if (mine.length !== rows.size || mine.some((f) => !rows.has(f))) {
-      for (const f of rows.keys()) if (!mine.includes(f)) rows.delete(f);
-      for (const f of mine) if (!rows.has(f)) rows.set(f, row(f));
-      list.replaceChildren(...mine.map((f) => rows.get(f).li));
+  function render() {
+    const shown = mine.list().slice(0, SHOWN);
+    root.hidden = shown.length === 0;
+    if (shown.length !== rows.size || shown.some((r) => !rows.has(r.id))) {
+      rows.clear();
+      for (const r of shown) rows.set(r.id, familyRow(r, () => { const c = youngest(r.id); if (c) onWatch(c); }));
+      list.replaceChildren(...shown.map((r) => rows.get(r.id).li));
     }
-    for (const f of mine) {
-      const r = rows.get(f);
-      const text = f.alive
-        ? `${f.alive} alive, generation ${f.gen}`
-        : `Died out after ${f.gen} generation${f.gen === 1 ? '' : 's'}`;
-      setText(r.meta, text);
-      r.button.disabled = !f.alive;
+    for (const r of shown) {
+      const row = rows.get(r.id), s = status(r);
+      setText(row.meta, s.text);
+      row.button.disabled = !s.alive;
     }
   }
 
-  return { tick };
+  // Fetches the records of your families. With report, says what changed since they were last seen.
+  async function refresh(report) {
+    const ids = mine.list().map((r) => r.id);
+    if (!ids.length) return;
+    const res = await call(`/api/families?ids=${ids.join(',')}`);
+    if (!res.ok) return;
+    let best = null, lost = null;
+    for (const rec of res.data.families) {
+      records.set(rec.id, rec);
+      const known = mine.list().find((r) => r.id === rec.id), gone = rec.alive === 0;
+      const grew = known.births === undefined ? 0 : rec.births - known.births;
+      if (grew > 0 && (!best || grew > best.grew)) best = { rec, grew };
+      if (gone && known.gone === false && !lost) lost = rec;
+      mine.seen(rec.id, rec.births, gone);
+    }
+    if (report && best) onAway(['While you were away, your ', { i: binomial(best.rec) }, ` family had ${plural(best.grew, 'birth')}.`]);
+    else if (report && lost) onAway(['While you were away, your ', { i: binomial(lost) }, ' family died out.']);
+    render();
+  }
+
+  return {
+    refresh,
+    tick(dt) {
+      clock -= dt;
+      if (clock > 0) return;
+      clock = 1;
+      render();
+    },
+  };
 }

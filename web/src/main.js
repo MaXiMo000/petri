@@ -1,6 +1,8 @@
-import { pick, rand, clamp, andList, reduceMotion, stacked, fullScreenDialog } from './util.js';
-import { binomial } from './sim/names.js';
-import { createWorld } from './sim/world.js';
+import { pick, rand, andList } from './util.js';
+import { reduceMotion, stacked, fullScreenDialog } from './media.js';
+import { createConnection } from './live/connection.js';
+import { createMirror } from './live/mirror.js';
+import { createMine } from './live/mine.js';
 import { createScene } from './render/scene.js';
 import { createCard } from './ui/card.js';
 import { createDesigner } from './ui/designer.js';
@@ -8,41 +10,84 @@ import { createHud } from './ui/hud.js';
 import { createFamilies } from './ui/families.js';
 import { createTreats } from './ui/treats.js';
 import { createGuide } from './ui/guide.js';
-import { load, save } from './storage.js';
-
-const POOL_KEY = 'petri.pool';
-const MAX_AWAY = 600;   // at most this many seconds of pool life are caught up after time away
-const SAVE_EVERY = 15;  // seconds
+import { createRecords } from './ui/records.js';
+import { createProfile } from './ui/profile.js';
+import { load } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const pool = $('pool'), canvas = $('pool-creatures'), pickButton = $('pick');
 const verb = matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
+const STATUS = {
+  connecting: 'Joining the pool…',
+  reconnecting: 'Lost the connection to the pool. Reconnecting…',
+  offline: 'The pool cannot be reached right now. Trying again soon.',
+};
+const OWN_DROP = 10_000; // ms during which a broadcast drop near your own click is taken to be yours
 
 // Shared selection state: which creature is being watched and whether the camera follows it.
 const view = { selected: null, following: false };
 
-// While catching up on time away, news is collected for a summary instead of shown one by one.
-let hud = null, awayNews = null;
-const saved = load(POOL_KEY);
-const world = createWorld({ saved, onEvent: (e) => (awayNews ? awayNews.push(e) : hud.onEvent(e)) });
+const mine = createMine();
+let hud = null, scene = null, families = null, pendingWatch = 0;
+const myDrops = [];
+
+// News from the shared pool. Your own treat drops were already shown when you made them.
+function onPoolEvent(e) {
+  if (e.kind === 'drop' && e.at) {
+    const [x, y] = e.at, now = Date.now();
+    if (myDrops.some((d) => now - d.t < OWN_DROP && Math.hypot(d.x - x, d.y - y) < 3)) return;
+    scene.ripple(x, y, 0.9);
+  }
+  if (e.kind === 'release' && e.creature) scene.ripple(e.creature.spine[0].x, e.creature.spine[0].y, 1);
+  hud.onEvent(e);
+}
+
+const world = createMirror({ isMine: (id) => mine.has(id), onEvent: (e) => onPoolEvent(e) });
+const connection = createConnection({
+  onInit(msg, fresh) {
+    world.init(msg);
+    families.refresh(fresh);
+  },
+  onTick: (msg) => world.tick(msg),
+  onStatus(status) {
+    $('status').hidden = status === 'live';
+    $('status').textContent = STATUS[status] ?? '';
+  },
+});
+const call = connection.call;
+
 hud = createHud({ stats: $('stats'), event: $('event'), world, view, onWatch: watch });
-const scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool-water') });
-const guide = createGuide({ dialog: $('guide'), openButton: $('guide-open'), count: $('guide-count') });
+scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool-water') });
+const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily });
+const guide = createGuide({
+  dialog: $('guide'), openButton: $('guide-open'), count: $('guide-count'),
+  loadFirsts: async () => { const res = await call('/api/records'); return res.ok ? res.data.firsts : null; },
+});
+createRecords({ dialog: $('records'), openButton: $('records-open'), call, onProfile: (by) => profile.open(by), onWatchFamily: watchFamily });
 const card = createCard({
   root: $('card'), view, world, scene, returnFocus: pickButton,
   onOpen(c) {
     const fresh = guide.spot(c.g.traits);
     return fresh.length ? `New in your field guide: ${andList(fresh)}.` : '';
   },
+  onProfile: (by) => profile.open(by),
 });
-const families = createFamilies({ root: $('mine'), list: $('mine-list'), world, onWatch: watch });
-const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), onChoose: startDrop });
+families = createFamilies({
+  root: $('mine'), list: $('mine-list'), mine, pool: world, call, onWatch: watch,
+  onAway: (parts) => hud.onEvent({ kind: 'away', parts }),
+});
+const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), call, onChoose: startDrop });
 const designer = createDesigner({
   dialog: $('designer'),
-  onRelease(genome, by, genus, species) {
-    const c = world.release(genome, by, genus, species);
-    scene.ripple(c.spine[0].x, c.spine[0].y, 1);
-    watch(c);
+  async onRelease(genome, handle, genus) {
+    const res = await call('/api/release', { genome, handle, genus });
+    if (res.ok) {
+      mine.add({ id: res.data.family, genus: res.data.genus, species: res.data.species, hue: res.data.hue });
+      world.claim(res.data.family);
+      pendingWatch = res.data.creature;
+      showMyPage();
+    }
+    return res;
   },
 });
 
@@ -53,9 +98,26 @@ function showPool() {
 
 function watch(c) {
   if (dropping) endDrop();
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
   card.open(c, true);
   showPool();
 }
+
+// Watches a family's youngest member, from the records or a designer's page.
+function watchFamily(id) {
+  let best = null;
+  for (const c of world.creatures) if (c.fam.id === id && (!best || c.generation > best.generation)) best = c;
+  if (best) watch(best);
+  else hud.onEvent({ kind: 'notice', parts: ['That family is no longer in the pool.'] });
+}
+
+// The link to your own designer page appears once you have a name.
+function showMyPage() {
+  const name = load('petri.name');
+  $('my-page').hidden = !(typeof name === 'string' && name);
+}
+$('my-page').addEventListener('click', () => profile.open(load('petri.name')));
+showMyPage();
 
 // Feeding: pick a treat, then click or tap the pool where it should land.
 let dropping = null;
@@ -77,47 +139,21 @@ function endDrop() {
   $('pick-hint').hidden = false;
   if (hadFocus) pickButton.focus({ preventScroll: true });
 }
-function drop(x, y) {
+async function drop(x, y) {
   const id = dropping;
-  world.feed(id, x, y);
-  treats.use(id);
-  scene.ripple(x, y, 0.9);
-  hud.onEvent({ kind: 'treat', parts: [`You dropped ${treats.named(id, 'a')} into the pool.`] });
   endDrop();
-}
-
-// Runs the pool forward for time spent away, then sums up what happened to your families.
-function catchUp(seconds) {
-  awayNews = [];
-  for (let left = clamp(seconds, 0, MAX_AWAY); left > 0; left -= 0.1) world.simulate(Math.min(0.1, left));
-  const news = awayNews;
-  awayNews = null;
-  const births = new Map();
-  let lost = null;
-  for (const e of news) {
-    if (!e.fam?.mine) continue;
-    if (e.kind === 'birth') births.set(e.fam, (births.get(e.fam) ?? 0) + 1);
-    else if (e.kind === 'extinct') lost = e.fam;
+  treats.spend(id);
+  scene.ripple(x, y, 0.9);
+  myDrops.push({ x: Math.round(x), y: Math.round(y), t: Date.now() });
+  while (myDrops.length > 8) myDrops.shift();
+  hud.onEvent({ kind: 'treat', parts: [`You dropped ${treats.named(id, 'a')} into the pool.`] });
+  const res = await call('/api/feed', { treat: id, x, y });
+  if (res.ok) treats.set(res.data.treats);
+  else {
+    treats.sync();
+    hud.onEvent({ kind: 'notice', parts: [res.error] });
   }
-  const [fam, n] = [...births].sort((a, b) => b[1] - a[1])[0] ?? [];
-  if (fam) hud.onEvent({ kind: 'away', parts: ['While you were away, your ', { i: binomial(fam) }, ` family had ${n} birth${n === 1 ? '' : 's'}.`] });
-  else if (lost) hud.onEvent({ kind: 'away', parts: ['While you were away, your ', { i: binomial(lost) }, ' family died out.'] });
 }
-
-const persist = () => save(POOL_KEY, world.snapshot());
-if (world.restored && typeof saved.savedAt === 'number') catchUp((Date.now() - saved.savedAt) / 1000);
-
-let hiddenAt = 0;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    hiddenAt = Date.now();
-    persist();
-  } else if (hiddenAt) {
-    catchUp((Date.now() - hiddenAt) / 1000);
-    hiddenAt = 0;
-  }
-});
-addEventListener('pagehide', persist);
 
 $('design').addEventListener('click', () => designer.open());
 $('feed').addEventListener('click', () => treats.open());
@@ -161,14 +197,20 @@ document.addEventListener('keydown', (e) => {
 });
 new ResizeObserver(() => { scene.resize(); card.measure(); }).observe(pool);
 
-let last = performance.now(), ready = false, saveClock = SAVE_EVERY;
+let last = performance.now(), ready = false;
 function frame(now) {
   const real = Math.min(0.05, (now - last) / 1000);
   last = now;
-  const slow = reduceMotion.matches;
-  world.simulate(real * (slow ? 0.35 : 1));
+  world.advance(real);
+  if (pendingWatch) {
+    const c = world.creature(pendingWatch);
+    if (c) {
+      pendingWatch = 0;
+      watch(c);
+    }
+  }
   scene.update(real);
-  const time = (now / 1000) * (slow ? 0.3 : 1);
+  const time = (now / 1000) * (reduceMotion.matches ? 0.3 : 1);
   // While the designer covers the whole screen, the pool can skip drawing.
   if (!(designer.isOpen() && fullScreenDialog.matches)) {
     scene.render(time);
@@ -180,11 +222,6 @@ function frame(now) {
   hud.tick(real);
   families.tick(real);
   treats.tick(real);
-  saveClock -= real;
-  if (saveClock <= 0) {
-    saveClock = SAVE_EVERY;
-    persist();
-  }
   if (!ready) {
     ready = true;
     document.body.classList.add('is-ready');

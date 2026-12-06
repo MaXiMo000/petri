@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-// The shared util module reads media queries when it loads; Node has none.
-globalThis.matchMedia ??= () => ({ matches: false });
-
 const { LIMITS, sanitizeGenome, randomGenome, mutate, describe, JELLY } = await import('../web/src/sim/genome.js');
 const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
 const { cleanName, epithet } = await import('../web/src/sim/names.js');
@@ -82,7 +79,7 @@ test('treats drop food of their own kind inside the pool', () => {
 
 test('a saved pool comes back the same, damaged values are cleaned, and an unusable save starts fresh', () => {
   const world = createWorld({ onEvent() {} });
-  world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  const mine = world.release(randomGenome(), '@juno', 'Halox', 'junoi');
   for (let i = 0; i < 300; i++) world.simulate(1 / 30);
   const snap = JSON.parse(JSON.stringify(world.snapshot()));
   const back = createWorld({ onEvent() {}, saved: snap });
@@ -90,7 +87,9 @@ test('a saved pool comes back the same, damaged values are cleaned, and an unusa
   assert.equal(back.creatures.length, world.creatures.length);
   assert.equal(back.day(), world.day());
   assert.deepEqual(back.creatures.map((c) => c.g), world.creatures.map((c) => c.g));
-  assert.ok(back.families.some((f) => f.mine && f.by === '@juno'));
+  assert.ok(back.families.some((f) => f.id === mine.fam.id && f.by === '@juno'));
+  // New families never reuse an id from before the restart.
+  assert.ok(back.release(randomGenome(), '@ada', 'Halox', 'adae').fam.id > Math.max(...world.families.map((f) => f.id)));
 
   const broken = { ...snap, creatures: [{ f: 0, g: { len: 'x' }, x: 1e9, y: null }, 'junk', null], families: [{ genus: '<b>', by: 42 }] };
   const fixed = createWorld({ onEvent() {}, saved: broken });
@@ -98,4 +97,18 @@ test('a saved pool comes back the same, damaged values are cleaned, and an unusa
   assert.equal(fixed.families[0].genus.match(/^[A-Z][a-z]+$/)?.length, 1);
   assertWithinLimits(fixed.creatures[0].g);
   assert.ok(!createWorld({ onEvent() {}, saved: { v: 99 } }).restored);
+});
+
+test('the wire format carries a creature and its pose across intact', async () => {
+  const { encodeCreature, encodePoses, readPoses } = await import('../web/src/sim/wire.js');
+  const world = createWorld({ onEvent() {} });
+  const c = world.creatures[0];
+  const d = JSON.parse(JSON.stringify(encodeCreature(c)));
+  assert.equal(d.f, c.fam.id);
+  assert.deepEqual(sanitizeGenome(d.g).traits, c.g.traits);
+  assert.equal(sanitizeGenome(d.g).hue, c.g.hue);
+  readPoses(encodePoses([c]), (id, x, y) => {
+    assert.equal(id, c.id);
+    assert.ok(Math.abs(x - c.spine[0].x) < 0.06 && Math.abs(y - c.spine[0].y) < 0.06);
+  });
 });
