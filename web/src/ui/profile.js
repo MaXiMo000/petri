@@ -1,5 +1,6 @@
 import { plural } from '../util.js';
 import { traitById } from '../sim/traits.js';
+import { BADGES } from '../sim/badges.js';
 import { cleanName } from '../sim/names.js';
 import { createSheet } from './sheet.js';
 import { el } from './dom.js';
@@ -7,14 +8,14 @@ import { familyRow, familyStatus } from './family-row.js';
 import { shareLink } from './share.js';
 
 /**
- * A designer's public page: when they started, their totals, the rare traits their families
- * bred and every family they released. Living families can be watched from here.
+ * A designer's public page: when they started, their totals, the badges their families earned,
+ * the rare traits they bred and every family they released. Living families can be watched from here.
  * ownName() is the name this browser designs under; its own page offers onKey.
  */
 export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
   createSheet(dialog);
   const title = dialog.querySelector('#profile-title'), summary = dialog.querySelector('.profile-summary');
-  const traits = dialog.querySelector('.profile-traits'), list = dialog.querySelector('.profile-list');
+  const traits = dialog.querySelector('.profile-traits'), badges = dialog.querySelector('.profile-badges'), list = dialog.querySelector('.profile-list');
   const familiesTitle = dialog.querySelector('.profile-families-title');
   const actions = dialog.querySelector('.profile-actions'), share = actions.querySelector('.profile-share'), key = actions.querySelector('.profile-key');
   let asked = 0, shown = '';
@@ -27,7 +28,7 @@ export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
     title.textContent = `@${handle}`;
     key.hidden = handle !== ownName();
     summary.textContent = 'Looking through the records…';
-    traits.hidden = familiesTitle.hidden = actions.hidden = true;
+    traits.hidden = badges.hidden = familiesTitle.hidden = actions.hidden = true;
     list.replaceChildren();
     if (!dialog.open) dialog.showModal();
     const res = await call(`/api/designers/${handle}`);
@@ -38,6 +39,9 @@ export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
     }
     const d = res.data;
     summary.textContent = `Designing here since day ${d.since}. ${plural(d.count, 'family', 'families')}, ${plural(d.births, 'birth')} in all, and a longest line of ${plural(d.best, 'generation')}.`;
+    const earned = BADGES.filter((b) => d.badges?.includes(b.id));
+    badges.hidden = !earned.length;
+    badges.replaceChildren(...earned.map((b) => el('li', 'badge', b.name)));
     traits.hidden = !d.traits.length;
     traits.replaceChildren(el('span', 'profile-traits-label', 'Rare traits bred'), ...d.traits.map((id) => {
       const t = traitById(id);

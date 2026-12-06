@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { LIMITS, sanitizeGenome, randomGenome, mutate, describe, JELLY, EEL, SQUID, SCHOOLS, LURKS } = await import('../web/src/sim/genome.js');
+const { LIMITS, sanitizeGenome, randomGenome, mutate, cross, describe, JELLY, EEL, SQUID, SCHOOLS, LURKS, HUNTS } = await import('../web/src/sim/genome.js');
 const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
-const { cleanName, epithet } = await import('../web/src/sim/names.js');
-const { createWorld, DAY, POOL_RADIUS, MAX_CREATURES } = await import('../web/src/sim/world.js');
+const { cleanName, epithet, hybridGenus } = await import('../web/src/sim/names.js');
+const { createWorld, makeSpine, DAY, POOL_RADIUS, MAX_CREATURES } = await import('../web/src/sim/world.js');
 
 const assertWithinLimits = (g) => {
   for (const [k, [lo, hi]] of Object.entries(LIMITS)) assert.ok(g[k] >= lo && g[k] <= hi, `${k}=${g[k]} outside [${lo}, ${hi}]`);
@@ -60,7 +60,7 @@ test('designer names become clean handles and Latin-style species names', () => 
 });
 
 test('eels, squid and habits are described in plain words', () => {
-  const base = { ...randomGenome(), speed: 1, len: 36, girth: 0.3, eyes: 2 };
+  const base = { ...randomGenome(), speed: 1, len: 36, girth: 0.3, eyes: 2, diet: 0 };
   assert.match(describe(sanitizeGenome({ ...base, form: EEL, tail: 1, fins: 0, habit: SCHOOLS })), /eel with a fan tail, no fins and two eyes\. It swims in schools\.$/);
   assert.match(describe(sanitizeGenome({ ...base, form: SQUID, fins: 3, habit: LURKS })), /squid with a skirt of fins and two eyes\. It lurks in place\.$/);
   assert.equal(sanitizeGenome({ ...base, habit: undefined }).habit, 0, 'saves from before habits roam');
@@ -79,11 +79,60 @@ test('in a crowded pool only small families still breed', () => {
   assert.ok(elder.fam.alive <= bigBefore, 'a big family waits for room');
 });
 
+test('hunters catch small creatures from big families, never from a family just starting out', () => {
+  const world = createWorld({ onEvent() {} });
+  const hunterGenome = { ...randomGenome(), form: 0, len: 56, speed: 1.2, sight: 200, diet: HUNTS, habit: 0 };
+  const alongside = (c, target) => { c.spine = makeSpine(target.spine[4].x + 20, target.spine[4].y, Math.PI, c.g.len); c.heading = Math.PI; };
+  const chase = (hunter, prey) => {
+    for (let i = 0; i < 60 && !prey.caught; i++) {
+      alongside(hunter, prey);
+      hunter.think = 0;
+      world.simulate(0.02);
+    }
+  };
+
+  const loner = world.release({ ...randomGenome(), len: 22 }, '@ada', 'Halox', 'adae');
+  chase(world.release(hunterGenome, '@juno', 'Halox', 'junoi'), loner);
+  assert.ok(!loner.caught && loner.alive, 'a lone founder is safe');
+
+  // Everyone else is too big to catch, so the hunter has only one choice.
+  for (const c of world.creatures) c.g = { ...c.g, len: 50 };
+  const big = world.families.find((f) => f.alive >= 5);
+  const prey = world.creatures.find((c) => c.fam === big);
+  prey.g = { ...prey.g, len: 22, speed: 0.4 };
+  const hunter = world.release(hunterGenome, '@juno', 'Halox', 'junoi');
+  // In a kelp bed it is hidden; out in open water it is not.
+  const { kelp } = world.scenery(), [bx, by] = kelp[0];
+  prey.spine = makeSpine(bx, by, 0, 22);
+  chase(hunter, prey);
+  assert.ok(!prey.caught, 'kelp hides it');
+  kelp.length = 0;
+  chase(hunter, prey);
+  assert.equal(prey.caught, true);
+  assert.match(describe(sanitizeGenome(hunterGenome)), /hunts smaller creatures\.$/);
+});
+
+test('a hybrid blends its parents and takes half of each name', () => {
+  assert.equal(hybridGenus('Scutura', 'Nautops'), 'Scutops');
+  assert.match(hybridGenus('Odd', 'Name'), /^[A-Z][a-z]+$/, 'unknown names fall back to a new genus');
+  const a = sanitizeGenome({ ...randomGenome(), form: EEL, len: 24, speed: 0.6 }), b = sanitizeGenome({ ...randomGenome(), form: EEL, len: 52, speed: 1.6 });
+  for (let i = 0; i < 50; i++) {
+    const h = cross(a, b);
+    assertWithinLimits(h);
+    assert.equal(h.form, EEL);
+    assert.ok(h.len > 28 && h.len < 48, `len ${h.len}`);
+  }
+});
+
 test('the pool runs ten simulated minutes without breaking', () => {
   const world = createWorld({ onEvent() {} });
   for (let i = 0; i < 600 * 30; i++) world.simulate(1 / 30);
   assert.ok(world.creatures.length > 0 && world.creatures.length <= MAX_CREATURES, `population ${world.creatures.length}`);
   for (const c of world.creatures) assert.ok(Number.isFinite(c.spine[0].x) && Number.isFinite(c.spine[0].y));
+  // Nothing swims or drifts inside a rock.
+  for (const [x, y, r] of world.scenery().rocks) {
+    for (const p of [...world.creatures.map((c) => c.spine[0]), ...world.food]) assert.ok(Math.hypot(p.x - x, p.y - y) >= r, 'inside a rock');
+  }
 });
 
 test('treats drop food of their own kind inside the pool', () => {
@@ -107,6 +156,7 @@ test('a saved pool comes back the same, damaged values are cleaned, and an unusa
   assert.equal(back.creatures.length, world.creatures.length);
   assert.equal(back.day(), world.day());
   assert.deepEqual(back.creatures.map((c) => c.g), world.creatures.map((c) => c.g));
+  assert.deepEqual(back.scenery(), world.scenery());
   assert.ok(back.families.some((f) => f.id === mine.fam.id && f.by === '@juno'));
   // New families never reuse an id from before the restart.
   assert.ok(back.release(randomGenome(), '@ada', 'Halox', 'adae').fam.id > Math.max(...world.families.map((f) => f.id)));

@@ -13,6 +13,8 @@ export const hasTail = (g) => g.form !== JELLY && g.form !== SQUID;
 // Habits: how a creature spends its time when no food is in sight.
 export const SCHOOLS = 1, LURKS = 2; // 0 roams the pool
 const HABITS = ['', 'swims in schools', 'lurks in place'];
+// Diets: grazers eat plankton; hunters also catch smaller creatures.
+export const HUNTS = 1;
 const HABIT_CHANGES = ['a roaming habit', 'a schooling habit', 'a lurking habit'];
 
 export const colorIndex = (g) => Math.min(COLOR_COUNT - 1, Math.floor(g.hue * COLOR_COUNT));
@@ -30,6 +32,7 @@ export const LIMITS = {
   eyes: [1, 3],
   spots: [0, 6],
   habit: [0, 2],
+  diet: [0, 1],
 };
 
 const TAILS = ['no tail', 'a fan tail', 'a whip tail'];
@@ -56,6 +59,7 @@ export function sanitizeGenome(raw) {
     eyes: int(g.eyes, LIMITS.eyes),
     spots: int(g.spots, LIMITS.spots),
     habit: int(g.habit, LIMITS.habit),
+    diet: int(g.diet, LIMITS.diet),
     cilia: g.cilia === true,
     traits: cleanTraits(g.traits),
   };
@@ -75,13 +79,14 @@ export function randomGenome() {
     eyes: 1 + Math.floor(rand(3)),
     spots: Math.floor(rand(7)),
     habit: Math.floor(rand(3)),
+    diet: Math.random() < 0.15 ? HUNTS : 0,
     cilia: Math.random() < 0.4,
   });
 }
 
 /**
  * A child's genes: small nudges to most genes, rare jumps in body parts, and inherited or new
- * traits. `boost` raises the odds of new traits; `guarantee` promises one. The form never changes.
+ * traits. `boost` raises the odds of new traits; `guarantee` promises one. Form and diet never change.
  */
 export function mutate(g, boost = 1, guarantee = false) {
   const c = { ...g, traits: inheritTraits(g.traits, boost, guarantee) };
@@ -105,6 +110,22 @@ export function mutate(g, boost = 1, guarantee = false) {
   return c;
 }
 
+/**
+ * A hybrid's genes, from two parents of the same form: measurements are blended, body parts,
+ * habit, diet and color come from either parent, and it may carry either parent's traits.
+ */
+export function cross(a, b) {
+  const either = (k) => (Math.random() < 0.5 ? a : b)[k];
+  const blend = (k) => (a[k] + b[k]) / 2 + rand(-0.05, 0.05) * (LIMITS[k][1] - LIMITS[k][0]);
+  return mutate(sanitizeGenome({
+    form: a.form, hue: either('hue'),
+    len: blend('len'), girth: blend('girth'), speed: blend('speed'), sight: blend('sight'),
+    fins: either('fins'), tail: either('tail'), eyes: either('eyes'), spots: either('spots'),
+    habit: either('habit'), diet: either('diet'), cilia: either('cilia'),
+    traits: [...a.traits, ...b.traits].filter(() => Math.random() < 0.5),
+  }));
+}
+
 export function describe(g) {
   const words = [g.speed > 1.2 ? 'Fast' : g.speed < 0.85 ? 'Slow' : 'Steady'];
   if (g.len > 42) words.push('large');
@@ -112,7 +133,8 @@ export function describe(g) {
   if (g.girth > 0.36) words.push('stout');
   else if (g.girth < 0.27) words.push('slender');
   const parts = g.form === JELLY ? [TENTACLES[g.fins]] : g.form === SQUID ? [MANTLE_FINS[g.fins]] : [TAILS[g.tail], FINS[g.fins]];
-  const habit = HABITS[g.habit] ? ` It ${HABITS[g.habit]}.` : '';
+  const ways = [HABITS[g.habit], g.diet === HUNTS ? 'hunts smaller creatures' : ''].filter(Boolean);
+  const habit = ways.length ? ` It ${andList(ways)}.` : '';
   return `${words.join(', ')} ${NOUNS[g.form]} with ${andList([...parts, EYES[g.eyes]])}.${habit}`;
 }
 

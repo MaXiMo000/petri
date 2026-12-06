@@ -26,6 +26,10 @@ const HABIT_HINTS = [
   'Swims with its family, saving energy in their wake, though they chase the same food.',
   'Waits in place and burns little, but food has to drift its way.',
 ];
+const DIET_HINTS = [
+  'Eats the plankton that drifts through the pool.',
+  'Also catches creatures much smaller than itself from big families, but burns more energy.',
+];
 const NO_RIPPLES = new Float32Array(16);
 
 /**
@@ -45,7 +49,7 @@ export function createDesigner({ dialog, onRelease }) {
   const pet = { g: null, phase: 0, angle: 0, spine: null, scale: 0 };
   const tailField = dialog.querySelector('.field-tail'), finsLegend = dialog.querySelector('.legend-fins');
   const finLabels = [...form.querySelectorAll('input[name="fins"] + span')], ciliaLabel = dialog.querySelector('.label-cilia');
-  const habitHint = dialog.querySelector('#hint-habit');
+  const habitHint = dialog.querySelector('#hint-habit'), dietHint = dialog.querySelector('#hint-diet');
   const releaseButton = dialog.querySelector('button[value="release"]'), errorOut = dialog.querySelector('.designer-error');
   let genus = randomGenus(), shownForm = -1, releasing = false;
   let water = null, waterTried = false, W = 0, H = 0, dpr = 1;
@@ -82,6 +86,7 @@ export function createDesigner({ dialog, onRelease }) {
       fins: f.fins.value,
       eyes: f.eyes.value,
       habit: f.habit.value,
+      diet: f.diet.value,
       speed: f.speed.value / SCALE.speed,
       sight: f.sight.value,
     });
@@ -96,6 +101,7 @@ export function createDesigner({ dialog, onRelease }) {
     f.fins.value = String(g.fins);
     f.eyes.value = String(g.eyes);
     f.habit.value = String(g.habit);
+    f.diet.value = String(g.diet);
   }
 
   // Jellies have tentacles and squid have mantle fins, and neither has a tail, so those controls change with the form.
@@ -113,6 +119,7 @@ export function createDesigner({ dialog, onRelease }) {
     pet.g = readForm();
     syncForm(pet.g);
     habitHint.textContent = HABIT_HINTS[pet.g.habit];
+    dietHint.textContent = DIET_HINTS[pet.g.diet];
     for (const k of Object.keys(WORDS)) {
       const input = f[k], word = WORDS[k](pet.g[k]);
       outputs[k].textContent = word;

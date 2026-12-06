@@ -1,5 +1,6 @@
 import { POOL_RADIUS } from '../sim/world.js';
 
+const CALM = new Float32Array(3);
 const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
 
 const FRAG = `
@@ -10,6 +11,8 @@ uniform float uTime;  // drives the caustics
 uniform float uClock; // drives ripples, same clock as their start times
 uniform float uR;
 uniform vec4 uRip[4]; // x, y, start time, strength
+uniform float uNight; // 0 by day, 1 at the darkest hour
+uniform vec3 uWx;     // storm, plankton bloom, red tide: 0 to 1 each
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -32,7 +35,7 @@ float cellEdge(vec2 p, float t) {
   return sqrt(d2) - sqrt(d1);
 }
 float caustics(vec2 p, float t) {
-  p += 0.45 * vec2(sin(p.y * 1.3 + t * 0.8), cos(p.x * 1.1 - t * 0.7));
+  p += 0.45 * (1.0 + uWx.x) * vec2(sin(p.y * 1.3 + t * 0.8), cos(p.x * 1.1 - t * 0.7));
   float a = 1.0 - smoothstep(0.0, 0.08, cellEdge(p, t));
   float b = 1.0 - smoothstep(0.0, 0.08, cellEdge(p * 1.41 + vec2(3.7, 1.9), t * 1.13 + 2.0));
   return a * 0.55 + b * 0.35 + a * b * 0.9;
@@ -68,7 +71,11 @@ void main() {
   vec3 rock = vec3(0.22, 0.21, 0.18) * (0.7 + 0.45 * noise(w * 0.05) + 0.25 * noise(w * 0.35));
   rock = mix(rock, vec3(0.27, 0.33, 0.22), smoothstep(0.55, 0.8, noise(w * 0.025 + 7.0)));
   rock *= 0.85 + 0.25 * (1.0 - smoothstep(rim, rim + 0.05, r));
-  gl_FragColor = vec4(mix(water, rock, smoothstep(rim, rim + 0.006, r)), 1.0);
+  water = mix(water, water * vec3(0.82, 1.1, 0.72), uWx.y * 0.7);
+  water = mix(water, water * vec3(1.3, 0.72, 0.66), uWx.z * 0.6);
+  water *= 1.0 - 0.18 * uWx.x;
+  vec3 col = mix(water, rock, smoothstep(rim, rim + 0.006, r));
+  gl_FragColor = vec4(mix(col, col * vec3(0.22, 0.3, 0.48), uNight * 0.8), 1.0);
 }`;
 
 /**
@@ -98,7 +105,7 @@ export function createWater(canvas) {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const at = (name) => gl.getUniformLocation(prog, name);
-    u = { res: at('uRes'), cam: at('uCam'), time: at('uTime'), clock: at('uClock'), radius: at('uR'), rip: at('uRip') };
+    u = { res: at('uRes'), cam: at('uCam'), time: at('uTime'), clock: at('uClock'), radius: at('uR'), rip: at('uRip'), night: at('uNight'), wx: at('uWx') };
     gl.uniform1f(u.radius, POOL_RADIUS);
   }
 
@@ -126,8 +133,10 @@ export function createWater(canvas) {
       width = w; height = h; ratio = devicePixelRatio;
       if (!lost) applySize();
     },
-    draw(x, y, scale, time, clock, ripples) {
+    draw(x, y, scale, time, clock, ripples, night = 0, weather = CALM) {
       if (lost) return;
+      gl.uniform1f(u.night, night);
+      gl.uniform3fv(u.wx, weather);
       gl.uniform3f(u.cam, x, y, scale * ratio);
       gl.uniform1f(u.time, time);
       gl.uniform1f(u.clock, clock);

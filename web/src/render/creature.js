@@ -1,8 +1,8 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, hasTail, colorIndex } from '../sim/genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, HUNTS, hasTail, colorIndex } from '../sim/genome.js';
 import {
   bellRadius, addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
-  addFeelers, addBands, addBones, addSpots, addEyes, addStars,
+  addFeelers, addFangs, addBands, addBones, addSpots, addEyes, addStars,
 } from './body.js';
 
 // Order matches the genome's color index.
@@ -17,6 +17,7 @@ export const PALETTE = [
 ];
 
 const EDGE = '#1C2A29';
+const HUNTER_EYE = '#E39B2D'; // hunters have amber eyes with dark pupils
 const SHADOW = 'rgba(12,48,52,.3)';
 const SHADOW_CLEAR = 'rgba(12,48,52,.14)'; // jellies and glass bodies let light through
 const STARS = 10;
@@ -40,8 +41,9 @@ function lookOf(g) {
   const skin = ['starlit', 'gilded', 'glass', 'iridescent'].find(has) ?? null;
   const base = PALETTE[colorIndex(g)].rgb, light = base[0] + base[1] + base[2] > 600 || skin === 'gilded';
   const own = SKINS[skin] ?? {};
+  const hunter = g.diet === HUNTS;
   look = {
-    skin,
+    skin, hunter,
     feelers: has('feelers'), banded: has('banded'), glow: has('glow'),
     fill: own.fill ?? rgba(base, 1),
     fin: own.fin ?? rgba(darken(base, 0.25), 1),
@@ -50,8 +52,8 @@ function lookOf(g) {
     aura: own.aura ?? null,
     spot: light ? 'rgba(40,52,50,.75)' : 'rgba(255,246,224,.92)',
     stripe: skin === 'starlit' ? 'rgba(150,172,255,.35)' : light ? 'rgba(40,52,50,.35)' : 'rgba(255,246,224,.5)',
-    eye: skin === 'starlit' ? '#EFE3BC' : '#14201F',
-    glint: skin === 'starlit' ? 'rgba(14,20,42,.85)' : 'rgba(255,255,255,.8)',
+    eye: hunter ? HUNTER_EYE : skin === 'starlit' ? '#EFE3BC' : '#14201F',
+    glint: hunter ? '#14201F' : skin === 'starlit' ? 'rgba(14,20,42,.85)' : 'rgba(255,255,255,.8)',
   };
   cache.set(g, look);
   return look;
@@ -205,29 +207,22 @@ export function drawCreature(ctx, c, px) {
   ctx.strokeStyle = look.stripe;
   ctx.stroke();
 
-  if (look.skin === 'starlit') {
-    for (let k = 0; k < STARS; k++) {
-      ctx.beginPath();
-      addStars(ctx, c, k, k + 1);
-      ctx.fillStyle = `rgba(255,244,214,${0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3))})`;
-      ctx.fill();
-    }
-  } else if (look.glow) {
-    // Glowing creatures always show a few spots, so the glow has somewhere to be.
-    const count = Math.max(3, g.spots), beat = 0.6 + 0.4 * Math.sin(c.phase * 0.6);
-    ctx.beginPath();
-    addSpots(ctx, c, count, 2.6);
-    ctx.fillStyle = `rgba(214,255,190,${0.28 * beat})`;
-    ctx.fill();
-    ctx.beginPath();
-    addSpots(ctx, c, count);
-    ctx.fillStyle = `rgba(240,255,214,${0.75 + 0.25 * beat})`;
-    ctx.fill();
-  } else if (g.spots) {
+  if (look.skin === 'starlit' || look.glow) drawLights(ctx, c, look);
+  else if (g.spots) {
     ctx.beginPath();
     addSpots(ctx, c, g.spots);
     ctx.fillStyle = look.spot;
     ctx.fill();
+  }
+
+  if (look.hunter) {
+    ctx.beginPath();
+    addFangs(ctx, c);
+    ctx.fillStyle = '#FBF5E4';
+    ctx.fill();
+    ctx.lineWidth = px;
+    ctx.strokeStyle = look.edge;
+    ctx.stroke();
   }
 
   ctx.beginPath();
@@ -235,7 +230,7 @@ export function drawCreature(ctx, c, px) {
   ctx.fillStyle = look.eye;
   ctx.fill();
   ctx.beginPath();
-  addEyes(ctx, c, 0.35);
+  addEyes(ctx, c, look.hunter ? 0.5 : 0.35);
   ctx.fillStyle = look.glint;
   ctx.fill();
 
@@ -248,6 +243,49 @@ export function drawCreature(ctx, c, px) {
       ctx.strokeStyle = look.fin;
       ctx.stroke();
     }
+  }
+}
+
+// Stars on a starlit body, or glowing spots. Also drawn again over the dark at night, `night`
+// (0 to 1) widening the glow. Glowing creatures always show a few spots, so the glow has somewhere to be.
+function drawLights(ctx, c, look, night = 0) {
+  if (look.skin === 'starlit') {
+    for (let k = 0; k < STARS; k++) {
+      ctx.beginPath();
+      addStars(ctx, c, k, k + 1);
+      ctx.fillStyle = `rgba(255,244,214,${0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3))})`;
+      ctx.fill();
+    }
+    return;
+  }
+  const count = Math.max(3, c.g.spots), beat = 0.6 + 0.4 * Math.sin(c.phase * 0.6);
+  ctx.beginPath();
+  addSpots(ctx, c, count, 2.6 + 2.4 * night);
+  ctx.fillStyle = `rgba(214,255,190,${(0.28 + 0.2 * night) * beat})`;
+  ctx.fill();
+  ctx.beginPath();
+  addSpots(ctx, c, count);
+  ctx.fillStyle = `rgba(240,255,214,${0.75 + 0.25 * beat})`;
+  ctx.fill();
+}
+
+const NIGHT_TINT = [10, 22, 46];
+
+/**
+ * Darkens everything drawn so far on the canvas by `night` (0 to 1), then lights up the
+ * creatures that glow. Call after the creatures are drawn, with the view's own transform.
+ */
+export function drawNight(ctx, creatures, night, width, height) {
+  if (night <= 0) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = rgba(NIGHT_TINT, 0.6 * night);
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+  for (const c of creatures) {
+    const look = lookOf(c.g);
+    if (look.skin === 'starlit' || look.glow) drawLights(ctx, c, look, night);
   }
 }
 

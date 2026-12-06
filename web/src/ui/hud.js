@@ -1,13 +1,14 @@
 import { plural } from '../util.js';
 import { reduceMotion } from '../media.js';
 import { TIER_NAMES } from '../sim/traits.js';
+import { darkness } from '../sim/world.js';
 import { el } from './dom.js';
 
 // Higher wins the event chip. Births use their trait's tier when they gained one. Notices are
 // answers to something you did (a treat or release that did not go through) and always show.
-const PRIORITY = { birth: 0, death: 1, release: 2, drop: 2, pearl: 3, extinct: 3, uncommon: 4, rare: 7, treat: 8, away: 8, mythic: 9, notice: 10 };
+const PRIORITY = { birth: 0, death: 1, dawn: 1, calm: 1, hunt: 2, night: 5, weather: 6, release: 2, drop: 2, pearl: 3, extinct: 3, uncommon: 4, hybrid: 6, rare: 7, treat: 8, away: 8, mythic: 9, notice: 10 };
 const SHOW_FOR = 4.5; // seconds each event stays before the next one replaces it
-const WATCHABLE = new Set(['uncommon', 'rare', 'mythic', 'pearl', 'release']);
+const WATCHABLE = new Set(['uncommon', 'rare', 'mythic', 'pearl', 'release', 'hybrid']);
 
 // An event's text: strings, { i } for italic names and { tier } for a rarity badge.
 function part(p) {
@@ -58,7 +59,7 @@ export function createHud({ stats, event, world, view, onWatch }) {
     if (statsClock <= 0) {
       statsClock = 0.5;
       const watching = world.watching();
-      const text = `${plural(world.creatures.length, 'creature')} from ${plural(world.livingFamilies(), 'family', 'families')}, ${watching > 1 ? `${plural(watching, 'person', 'people')} watching` : 'only you watching'}. World day ${world.day()}.`;
+      const text = `${plural(world.creatures.length, 'creature')} from ${plural(world.livingFamilies(), 'family', 'families')}, ${watching > 1 ? `${plural(watching, 'person', 'people')} watching` : 'only you watching'}. World day ${world.day()}${darkness(world.time()) >= 0.5 ? ', night' : ''}.`;
       if (stats.textContent !== text) stats.textContent = text;
     }
   }

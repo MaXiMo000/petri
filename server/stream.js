@@ -13,7 +13,7 @@ export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
   const viewers = new Set();
   const perAddress = new Map();
   let creatureIds = new Set(), foodIds = new Set(), familyIds = new Set(world.families.map((f) => f.id));
-  let events = [], lastWatching = -1;
+  let events = [], lastWatching = -1, lastWeather = world.weather();
 
   function connect(req, res, ip) {
     if (viewers.size >= maxViewers || (perAddress.get(ip) ?? 0) >= maxPerAddress) {
@@ -23,7 +23,7 @@ export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
     res.write('retry: 3000\n\n');
     res.write(frame('init', {
-      t: world.time(), w: viewers.size + 1,
+      t: world.time(), w: viewers.size + 1, wx: world.weather(), sc: world.scenery(),
       families: world.families.map(encodeFamily), creatures: world.creatures.map(encodeCreature), food: world.food.map(encodeFood),
     }));
     const viewer = { res, ip };
@@ -76,6 +76,7 @@ export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
     if (events.length) msg.e = events;
     events = [];
     if (viewers.size !== lastWatching) msg.w = lastWatching = viewers.size;
+    if (world.weather() !== lastWeather) msg.wx = lastWeather = world.weather();
     if (!viewers.size) return;
 
     const data = frame('tick', msg);

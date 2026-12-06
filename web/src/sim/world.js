@@ -1,11 +1,15 @@
-import { TAU, rand, gauss, clamp, angleDiff, plural } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, randomGenome, sanitizeGenome, mutate, changes } from './genome.js';
-import { inheritTraits, traitById } from './traits.js';
-import { WILD, randomGenus, wildSpecies, binomial, cleanName } from './names.js';
+import { TAU, rand, gauss, clamp, angleDiff, plural, pick } from '../util.js';
+import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, HUNTS, randomGenome, sanitizeGenome, mutate, cross, changes } from './genome.js';
+import { inheritTraits, traitById, glows } from './traits.js';
+import { WILD, randomGenus, wildSpecies, hybridGenus, HYBRID_SPECIES, binomial, cleanName } from './names.js';
 import { TREATS, PLAIN, PEARL, KRILL } from './treats.js';
+import { WEATHER, isWeather } from './weather.js';
+import { createScenery, sanitizeScenery, clearOfRocks, inKelp } from './scenery.js';
 
 export const POOL_RADIUS = 560; // world units; creatures are 20 to 56 long
 export const DAY = 20;          // real seconds per world day
+const NIGHT_CYCLE = 6 * DAY;    // a day and a night in the pool take two minutes
+const NIGHT_SIGHT = 0.45;       // share of sight lost at the darkest hour, unless a creature glows
 const R = POOL_RADIUS;
 const CAP = 100;
 export const MAX_CREATURES = CAP + 24; // small families may still breed past CAP, up to here
@@ -26,6 +30,13 @@ const CROWDING = 10;     // a family this size burns energy twice as fast as a l
 // Energy burned by each body form, relative to a fish: jellies drift cheaply, eels are lean.
 const FORM_BURN = [1, 1, 0.85, 0.92, 1];
 const SCHOOL_RANGE = 70; // schoolmates this close swim in each other's wake and burn less
+const PREY_SIZE = 0.85;  // hunters catch creatures shorter than this share of their own length
+const DIGEST = DAY;       // after a catch, a hunter rests this long before hunting again
+const FLEE_SIGHT = 0.7;  // prey notice a hunter within this share of their sight
+const HYBRID_CHANCE = 0.012; // share of births beside another family of the same form that are hybrids
+const HYBRID_RANGE = 60;
+const HYBRID_FAMILIES = 10; // no new hybrids while this many families are alive
+const ROCK_BERTH = 24;   // creatures steer around a rock once they come this close to it
 
 // How much farther away each food kind is noticed, squared.
 const PULL2 = [1, 1.8 ** 2, 2.6 ** 2];
@@ -56,6 +67,15 @@ export function followSpine(spine, len) {
   }
 }
 
+// How dark the pool is at a time: 0 in daylight, 1 at the darkest hour. Night takes the last
+// third of each cycle, with a short dusk and dawn either side.
+export function darkness(time) {
+  const p = (time / NIGHT_CYCLE) % 1;
+  const dusk = clamp((p - 0.62) / 0.08, 0, 1), dawn = clamp((1 - p) / 0.06, 0, 1);
+  const d = Math.min(dusk, dawn);
+  return d * d * (3 - 2 * d);
+}
+
 // A jelly's bell squeezes as it pushes off: 0 when relaxed, 1 at full squeeze.
 export const jellyPulse = (phase) => Math.max(0, Math.sin(phase * 0.5));
 
@@ -63,6 +83,8 @@ function randomPoint(r) {
   const a = rand(TAU), d = r * Math.sqrt(Math.random());
   return { x: Math.cos(a) * d, y: Math.sin(a) * d };
 }
+
+const calmFor = () => rand(8, 14) * DAY;
 
 // Pulls a point back inside the water, clear of the rocky rim.
 function inPool(x, y) {
@@ -87,24 +109,28 @@ export function createWorld({ onEvent, saved = null }) {
   let time = 41 * DAY;
   let foodClock = 0;
   let releaseClock = 0;
-  let familyLimit = FAMILY_MAX;
+  let weather = 'calm', weatherClock = calmFor();
+  let scenery = createScenery(R);
+  let familyLimit = FAMILY_MAX, hunterBurn = 1, dark = 0;
   let nextId = 1, nextFamilyId = 1, nextFoodId = 1;
 
   const day = () => Math.floor(time / DAY);
 
-  function newFamily({ by = WILD, startDay, genus = randomGenus(), species = wildSpecies(), base = randomGenome(), gen = 0, id = nextFamilyId }) {
-    const fam = { id, genus, species, by, startDay, base, gone: false, gen, alive: 0 };
+  // `partner` is a hybrid's second designer, when its parents came from two different designers.
+  function newFamily({ by = WILD, partner = null, startDay, genus = randomGenus(), species = wildSpecies(), base = randomGenome(), gen = 0, id = nextFamilyId }) {
+    const fam = { id, genus, species, by, partner, startDay, base, gone: false, gen, alive: 0 };
     nextFamilyId = Math.max(nextFamilyId, id + 1);
     families.push(fam);
     return fam;
   }
 
   const addFood = (x, y, kind) => {
-    const at = inPool(x, y);
+    const at = clearOfRocks(inPool(x, y), scenery.rocks, 4);
     food.push({ id: nextFoodId++, x: at.x, y: at.y, eaten: false, spin: rand(TAU), kind });
   };
 
   function spawn(fam, g, parentG, x, y, generation, age, heading = rand(TAU)) {
+    ({ x, y } = clearOfRocks({ x, y }, scenery.rocks, g.len * 0.5));
     const c = {
       id: nextId++, fam, g, generation, age,
       life: rand(4.5, 7) * DAY,
@@ -112,7 +138,7 @@ export function createWorld({ onEvent, saved = null }) {
       repro: rand(0.3, 1) * DAY,
       blessed: 0,
       note: parentG ? changes(parentG, g) : null,
-      heading, wander: 0, phase: rand(TAU), think: 0, target: null, kin: null, kinD: Infinity, alive: true,
+      heading, wander: 0, phase: rand(TAU), think: 0, target: null, kin: null, kinD: Infinity, prey: null, threat: null, digest: 0, alive: true,
       spine: makeSpine(x, y, heading, g.len),
     };
     fam.alive++;
@@ -136,46 +162,85 @@ export function createWorld({ onEvent, saved = null }) {
     }
   }
 
-  // The nearest other member of c's family, and how far away its head is.
-  function nearestKin(c) {
-    let best = null, bestD = Infinity;
-    const h = c.spine[0];
+  // Hunters catch creatures well under their size, and only from families big enough to spare one,
+  // so a new design is never eaten before it takes hold. Kelp hides whatever swims in it.
+  const sightOf = (c) => c.g.sight * (glows(c.g.traits) ? 1 : 1 - NIGHT_SIGHT * dark);
+  const canCatch = (hunter, prey) => prey.g.len < hunter.g.len * PREY_SIZE && prey.fam.alive >= SMALL_FAMILY && !prey.caught && !inKelp(prey.spine[0], scenery.kelp);
+
+  // One look at the other creatures: the nearest kin, the nearest prey (for a hungry hunter)
+  // and the nearest hungry hunter that could catch c.
+  function lookAround(c) {
+    const h = c.spine[0], g = c.g, hunting = g.diet === HUNTS && c.digest <= 0, sight = sightOf(c);
+    let kinD = Infinity, preyD = sight * sight, threatD = (sight * FLEE_SIGHT) ** 2;
+    c.kin = c.prey = c.threat = null;
     for (const o of creatures) {
-      if (o === c || o.fam !== c.fam) continue;
-      const d = Math.hypot(o.spine[0].x - h.x, o.spine[0].y - h.y);
-      if (d < bestD) { bestD = d; best = o; }
+      if (o === c) continue;
+      const dx = o.spine[0].x - h.x, dy = o.spine[0].y - h.y, d = dx * dx + dy * dy;
+      if (o.fam === c.fam) {
+        if (d < kinD) { kinD = d; c.kin = o; }
+      } else {
+        if (hunting && d < preyD && canCatch(c, o)) { preyD = d; c.prey = o; }
+        if (o.g.diet === HUNTS && o.digest <= 0 && d < threatD && canCatch(o, c)) { threatD = d; c.threat = o; }
+      }
     }
-    return { kin: best, d: bestD };
+    c.kinD = Math.sqrt(kinD);
+  }
+
+  function catchPrey(c, prey) {
+    prey.caught = true;
+    prey.energy = 0; // removed with the other deaths this step or the next
+    c.prey = null;
+    c.energy = Math.min(1.5, c.energy + 1);
+    c.digest = DIGEST;
+    onEvent({ kind: 'hunt', fam: c.fam, creature: c, parts: ['A ', { i: binomial(c.fam) }, ' caught a ', { i: binomial(prey.fam) }, '.'] });
+  }
+
+  // The way round a rock c is swimming toward (along its edge, on the side c already leans to), or null.
+  function rockAhead(c) {
+    const h = c.spine[0];
+    for (const [x, y, r] of scenery.rocks) {
+      const dx = x - h.x, dy = y - h.y, d = Math.hypot(dx, dy), toward = Math.atan2(dy, dx), off = angleDiff(c.heading, toward);
+      if (d < r + ROCK_BERTH && Math.abs(off) < Math.PI / 2) return toward + (off < 0 ? -1 : 1) * Math.PI / 2;
+    }
+    return null;
   }
 
   function step(c, dt) {
-    const g = c.g, head = c.spine[0], idle = !c.target;
+    const g = c.g, head = c.spine[0], idle = !c.target && !c.prey;
     c.age += dt;
     c.repro -= dt;
+    c.digest -= dt;
     // Speed, size and sight all cost energy. Kin compete for the same food, so big families pay
     // more and small ones can hold on. Schoolmates swim in each other's wake; lurkers rest.
-    let burn = 0.012 * (0.5 + g.speed * 0.5 + g.len / 90 + g.sight / 400) * FORM_BURN[g.form] * (1 + c.fam.alive / CROWDING);
+    let burn = 0.012 * (0.5 + g.speed * 0.5 + g.len / 90 + g.sight / 400) * FORM_BURN[g.form] * (1 + c.fam.alive / CROWDING) * WEATHER[weather].burn;
+    if (g.diet === HUNTS) burn *= hunterBurn;
     if (g.habit === SCHOOLS && c.kinD < SCHOOL_RANGE) burn *= 0.88;
-    else if (g.habit === LURKS && idle) burn *= 0.75;
+    else if (g.habit === LURKS && idle) burn *= inKelp(head, scenery.kelp) ? 0.6 : 0.75;
     c.energy -= dt * burn;
 
     if (c.target && c.target.eaten) c.target = null;
+    if (c.prey && (!c.prey.alive || !canCatch(c, c.prey))) c.prey = null;
+    if (c.threat && !c.threat.alive) c.threat = null;
     c.think -= dt;
     if (c.think <= 0) {
       c.think = 0.3 + rand(0.2);
-      let best = null, bestD = g.sight * g.sight;
+      let best = null, bestD = sightOf(c) ** 2;
       for (const f of food) {
         const dx = f.x - head.x, dy = f.y - head.y, d = (dx * dx + dy * dy) / PULL2[f.kind];
         if (d < bestD) { bestD = d; best = f; }
       }
       c.target = best;
-      if (g.habit === SCHOOLS) ({ kin: c.kin, d: c.kinD } = nearestKin(c));
+      lookAround(c);
     }
 
     c.wander = clamp(c.wander * (1 - dt * 0.3) + rand(-1, 1) * dt * 2.5, -1, 1);
     const turn = (a, rate) => { c.heading += clamp(angleDiff(a, c.heading), -rate * dt, rate * dt); };
-    const kin = c.kin?.alive ? c.kin : null;
+    const kin = g.habit === SCHOOLS && c.kin?.alive ? c.kin : null, threat = c.threat?.spine[0], prey = c.prey?.spine[4];
+    const rock = rockAhead(c);
     if (Math.hypot(head.x, head.y) > R * 0.82) turn(Math.atan2(-head.y, -head.x), 1.8);
+    else if (rock !== null) turn(rock, 3);
+    else if (threat) turn(Math.atan2(head.y - threat.y, head.x - threat.x), 3);
+    else if (prey) turn(Math.atan2(prey.y - head.y, prey.x - head.x), 2.6);
     else if (c.target) turn(Math.atan2(c.target.y - head.y, c.target.x - head.x), 2.4);
     // A schooler closes on its nearest kin, then swims alongside it.
     else if (kin && c.kinD > 36) turn(Math.atan2(kin.spine[0].y - head.y, kin.spine[0].x - head.x), 1.6);
@@ -188,24 +253,53 @@ export function createWorld({ onEvent, saved = null }) {
       : g.form === SQUID ? 0.3 + 1.6 * jellyPulse(c.phase)
       : 0.8 + 0.2 * Math.sin(c.phase);
     const cruise = g.habit === LURKS ? 0.3 : 0.75;
-    const speed = g.speed * 34 * (c.target ? 1.2 : cruise) * stroke;
-    head.x += Math.cos(c.heading) * speed * dt;
-    head.y += Math.sin(c.heading) * speed * dt;
+    const effort = threat ? 1.45 : prey ? 1.3 : c.target ? 1.2 : cruise;
+    const speed = g.speed * 34 * effort * stroke;
+    // A storm's current sweeps everyone the same way, slowly turning.
+    const current = WEATHER[weather].current, flow = time * 0.05;
+    head.x += (Math.cos(c.heading) * speed + Math.cos(flow) * current) * dt;
+    head.y += (Math.sin(c.heading) * speed + Math.sin(flow) * current) * dt;
+    clearOfRocks(head, scenery.rocks, 2);
     followSpine(c.spine, g.len);
 
-    if (c.target) {
-      const dx = c.target.x - head.x, dy = c.target.y - head.y, reach = g.len * 0.25 + 4;
+    const reach = g.len * 0.25 + 4;
+    if (prey && Math.hypot(prey.x - head.x, prey.y - head.y) < reach + c.prey.g.len * 0.2) catchPrey(c, c.prey);
+    else if (c.target) {
+      const dx = c.target.x - head.x, dy = c.target.y - head.y;
       if (dx * dx + dy * dy < reach * reach) eat(c, c.target);
     }
+  }
+
+  // A creature of another family with the same body, close enough to have young with.
+  function mateNear(c) {
+    const h = c.spine[0];
+    return creatures.find((o) => o.fam !== c.fam && o.g.form === c.g.form && !o.caught && Math.hypot(o.spine[0].x - h.x, o.spine[0].y - h.y) < HYBRID_RANGE);
+  }
+
+  // A hybrid young starts a family of its own, credited to the designers of both parents.
+  function hybridBirth(c, mate, tail) {
+    const designers = [...new Set([c.fam.by, mate.fam.by].filter((by) => by !== WILD))];
+    const fam = newFamily({
+      by: designers[0] ?? WILD, partner: designers[1] ?? null, startDay: day(),
+      genus: hybridGenus(c.fam.genus, mate.fam.genus), species: HYBRID_SPECIES, base: cross(c.g, mate.g),
+    });
+    const child = spawn(fam, fam.base, null, tail.x, tail.y, 1, 0, c.heading + Math.PI + rand(-1, 1));
+    Object.assign(child, { energy: 1, repro: 0, note: `A hybrid of ${binomial(c.fam)} and ${binomial(mate.fam)}.` });
+    onEvent({ kind: 'hybrid', fam, parents: [c.fam, mate.fam], creature: child, parts: ['A ', { i: binomial(c.fam) }, ' and a ', { i: binomial(mate.fam) }, ' had a hybrid young, ', { i: binomial(fam) }, '.'] });
   }
 
   function giveBirth(c) {
     c.repro = rand(0.7, 1.1) * DAY * (c.fam.alive < SMALL_FAMILY ? 0.6 : 1);
     c.energy -= 0.55;
+    const tail = c.spine[N - 1];
+    const mate = Math.random() < HYBRID_CHANCE && livingFamilies() < HYBRID_FAMILIES ? mateNear(c) : null;
+    if (mate) {
+      hybridBirth(c, mate, tail);
+      return;
+    }
     const blessed = c.blessed > 0;
     const g = mutate(c.g, blessed ? PEARL_BOOST : 1, c.blessed === PEARL_BIRTHS);
     if (blessed) c.blessed--;
-    const tail = c.spine[N - 1];
     const child = spawn(c.fam, g, c.g, tail.x, tail.y, c.generation + 1, 0, c.heading + Math.PI + rand(-1, 1));
     child.energy = 0.8;
     // Traits are listed from most to least common, so the last new one is the rarest.
@@ -228,7 +322,7 @@ export function createWorld({ onEvent, saved = null }) {
   function growFood(dt) {
     for (const p of patches) p.a += p.w * dt;
     // Blooms come and go over a few days, so the population rises and falls without emptying the pool.
-    foodClock += dt * (13 + 3 * Math.sin(time / (DAY * 2.5)));
+    foodClock += dt * (13 + 3 * Math.sin(time / (DAY * 2.5))) * WEATHER[weather].food;
     while (foodClock >= 1) {
       foodClock -= 1;
       if (food.length >= FOOD_MAX) continue;
@@ -237,12 +331,45 @@ export function createWorld({ onEvent, saved = null }) {
     }
   }
 
+  // Calm spells last a few minutes; then a storm, bloom or red tide passes through for a day or two.
+  function changeWeather(dt) {
+    weatherClock -= dt;
+    if (weatherClock > 0) return;
+    if (weather === 'calm') {
+      weather = pick(['storm', 'bloom', 'redtide']);
+      weatherClock = rand(1.5, 2.5) * DAY;
+      if (weather === 'storm') {
+        for (let k = 0; k < 40 && food.length < FOOD_LIMIT; k++) {
+          const p = randomPoint(R * 0.8);
+          addFood(p.x, p.y, PLAIN);
+        }
+      }
+      onEvent({ kind: 'weather', parts: [WEATHER[weather].start] });
+    } else {
+      onEvent({ kind: 'calm', parts: [WEATHER[weather].end] });
+      weather = 'calm';
+      weatherClock = calmFor();
+    }
+  }
+
   function simulate(dt) {
     time += dt;
+    changeWeather(dt);
+    const wasDark = dark >= 0.5;
+    dark = darkness(time);
+    if (wasDark !== dark >= 0.5) {
+      onEvent(dark >= 0.5
+        ? { kind: 'night', parts: ['Night falls over the pool. Creatures that glow still see well in the dark.'] }
+        : { kind: 'dawn', parts: ['Dawn breaks over the pool.'] });
+    }
     growFood(dt);
     for (const f of families) f.alive = 0;
     for (const c of creatures) c.fam.alive++;
     familyLimit = clamp(Math.round((CAP * 1.6) / Math.max(1, livingFamilies())), 6, FAMILY_MAX);
+    // Hunters burn more for the chase, and more again the more hunters there are to share the prey.
+    let hunters = 0;
+    for (const c of creatures) if (c.g.diet === HUNTS) hunters++;
+    hunterBurn = 1.05 + hunters / Math.max(1, creatures.length);
 
     for (let i = creatures.length - 1; i >= 0; i--) {
       const c = creatures[i];
@@ -307,9 +434,9 @@ export function createWorld({ onEvent, saved = null }) {
   function snapshot() {
     const index = new Map(families.map((f, i) => [f, i]));
     return {
-      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock, nextFamilyId,
+      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock, weather, weatherClock, nextFamilyId, scenery,
       patches: patches.map(({ a, r, w }) => ({ a, r, w })),
-      families: families.map(({ id, genus, species, by, startDay, base, gen }) => ({ id, genus, species, by, startDay, base, gen })),
+      families: families.map(({ id, genus, species, by, partner, startDay, base, gen }) => ({ id, genus, species, by, partner, startDay, base, gen })),
       creatures: creatures.map((c) => ({
         f: index.get(c.fam), g: c.g, generation: c.generation, age: c.age, life: c.life, energy: c.energy,
         repro: c.repro, blessed: c.blessed, note: c.note, heading: c.heading, x: c.spine[0].x, y: c.spine[0].y,
@@ -324,19 +451,23 @@ export function createWorld({ onEvent, saved = null }) {
     time = num(s.time, 0, 1e9, time);
     foodClock = num(s.foodClock, 0, 1);
     releaseClock = num(s.releaseClock, 0, 10);
+    if (isWeather(s.weather)) weather = s.weather;
+    weatherClock = num(s.weatherClock, 0, 20 * DAY, weatherClock);
     nextFamilyId = Math.floor(num(s.nextFamilyId, 1, 1e12, 1));
+    scenery = sanitizeScenery(s.scenery, R) ?? scenery;
     if (Array.isArray(s.patches) && s.patches.length === patches.length) {
       s.patches.forEach((p, i) => { patches[i] = { a: num(p?.a, -1e6, 1e6), r: num(p?.r, R * 0.15, R * 0.65), w: num(p?.w, -0.06, 0.06) }; });
     }
     const ids = new Set();
     const fams = s.families.slice(0, 400).map((f) => {
       if (!f || typeof f !== 'object') return null;
-      const handle = cleanName(f.by), saved = Math.floor(num(f.id, 1, 1e12, 0));
+      const handle = cleanName(f.by), partner = cleanName(f.partner), saved = Math.floor(num(f.id, 1, 1e12, 0));
       const id = saved && !ids.has(saved) ? saved : nextFamilyId;
       ids.add(id);
       return newFamily({
         id,
         by: f.by !== WILD && handle ? `@${handle}` : WILD,
+        partner: f.by !== WILD && handle && partner && partner !== handle ? `@${partner}` : null,
         startDay: Math.floor(num(f.startDay, 0, 1e7)),
         genus: word(f.genus, /^[A-Z][a-z]{1,23}$/, randomGenus()),
         species: word(f.species, /^[a-z]{1,24}$/, 'ignoti'),
@@ -386,5 +517,5 @@ export function createWorld({ onEvent, saved = null }) {
     seed();
   }
 
-  return { creatures, food, families, restored, simulate, release, feed, livingFamilies, day, time: () => time, snapshot };
+  return { creatures, food, families, restored, simulate, release, feed, livingFamilies, day, time: () => time, weather: () => weather, scenery: () => scenery, snapshot };
 }

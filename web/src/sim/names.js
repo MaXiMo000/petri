@@ -9,6 +9,14 @@ const WILD_SPECIES = ['vagans', 'lucida', 'errans', 'pallida', 'undulata', 'grac
 
 export const randomGenus = () => pick(GENUS_HEAD) + pick(GENUS_TAIL);
 export const wildSpecies = () => pick(WILD_SPECIES);
+// A hybrid takes the start of one parent's genus and the end of the other's: Scutura x Nautops is Scutops.
+export function hybridGenus(a, b) {
+  const head = GENUS_HEAD.find((h) => a.startsWith(h)), tail = GENUS_TAIL.find((t) => b.endsWith(t) && b.length > t.length);
+  return head && tail ? head + tail : randomGenus();
+}
+export const HYBRID_SPECIES = 'hybrida';
+export const isHybrid = (fam) => fam.species === HYBRID_SPECIES;
+
 // True for any genus randomGenus() can make, so a name sent in from outside is one of ours.
 export const isGenus = (g) => typeof g === 'string' && GENUS_HEAD.some((h) => g.startsWith(h) && GENUS_TAIL.includes(g.slice(h.length)));
 

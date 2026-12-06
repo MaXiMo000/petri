@@ -9,17 +9,25 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **One shared pool**: the pool runs on the server around the clock, and everyone who opens the page watches the same creatures live. Releases, births, deaths and treat drops show up for everyone within a quarter of a second.
 - **Five body types**: fish, rays with rippling wings, jellies that pulse along trailing tentacles, eels that ripple their whole length, and squid that jet mantle-first with their arms trailing behind.
 - **Habits**: a creature roams the pool, swims in a school with its family (saving energy in their wake), or lurks in place and burns little while it waits for food to drift by.
-- **Designer**: pick a body type, color, length, width, spots, frills, tail, fins or tentacles, eyes, speed, sight and habit, and watch a live preview swim as you change them.
+- **Hunters**: a designed or wild creature can hunt as well as graze. It catches creatures much smaller than itself, only from families big enough to spare one, and burns more energy the more hunters share the pool. Prey flee when they see a hunter coming.
+- **Hybrids**: now and then two creatures of the same body type from different families have a hybrid young. It blends its parents' genes, takes half of each genus name, and counts for both designers.
+- **Day and night**: a full day and night in the pool takes two minutes. In the dark everyone sees less, except creatures that glow.
+- **Weather**: between calm spells a storm sweeps the pool with a current and stirs up food, a plankton bloom turns the water green and feeds everyone, or a red tide makes everyone burn energy faster.
+- **Rocks and kelp**: every pool has its own rocks that creatures swim around and kelp beds where they hide from hunters. Lurkers rest more cheaply in the kelp.
+- **Designer**: pick a body type, color, length, width, spots, frills, tail, fins or tentacles, eyes, speed, sight, habit and diet, and watch a live preview swim as you change them.
 - **Families that can take hold**: kin compete for the same food, so big families burn more energy, and small families breed sooner and still breed when the pool is crowded. A new design arrives well fed beside a patch of plankton and gets a fair start.
 - **Zoom and pan**: scroll or pinch to zoom into the pool, drag to look around, or press + and -.
 - **Rare traits**: some creatures are born with something nobody can design, from uncommon feelers, tiger bands and glowing spots to rare iridescent and glass bodies and two mythic skins, gilded and starlit, about 1 in 9,000 births. Traits run in families, so a lucky birth can start a line of them.
 - **Daily treats**: every visitor gets three plankton blooms, two golden krill and one moon pearl a day to drop anywhere in the pool. Krill makes whoever eats it ready to breed. A moon pearl makes the next young of whoever swallows it far more likely to carry rare traits.
-- **Designer pages**: every designer has a public page with their families, total births, longest line and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
+- **Family stories**: a designed family's card keeps its story: how it began, generation milestones, first rare young, catches, peak size and how it ended.
+- **Pictures**: save any creature as a portrait picture with its name, generation and designer, ready to post.
+- **Designer pages**: every designer has a public page with their families, total births, longest line, badges (such as 50 generations, a rare trait bred or a hybrid) and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
 - **Share links**: any family or designer page can be shared. On phones it opens the share sheet; elsewhere the link is copied. Opening `/#f12` follows family 12 and `/#@mira` opens a designer's page.
 - **Pool records**: the biggest families right now, the longest lines ever, the top designers and the latest rare births.
 - **Field guide**: every rare trait, grouped by rarity, with its odds and who first bred it in the pool. A trait is added to your guide the first time you open the card of a creature that has it.
 - **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away.
 - **Wild families**: when the pool runs low, wild families drift in on the tide, so it never empties.
+- **Sound**: gentle water and bubbles made in the browser, rougher in a storm and hushed at night. Off until you turn it on.
 - **Works everywhere**: phones (upright and on their side), tablets and desktops, with keyboard support, screen-reader labels and reduced-motion support.
 
 ## Run locally
@@ -65,7 +73,7 @@ Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` wh
 npm test
 ```
 
-The tests cover the simulation, the wire format and the server: the page and its headers, the live stream, releases, names, treats, records and restarts.
+The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges and restarts.
 
 ## Project layout
 
@@ -75,7 +83,7 @@ server/
   app.js                Runs the shared pool, saves it, sets security headers and routes requests
   stream.js             The live stream: the whole pool on connect, then small updates
   api.js                Releases, treats, records, designer pages and family lookups
-  records.js            Public history: designed families, firsts and rare births
+  records.js            Public history: designed families and their stories, firsts and rare births
   visitors.js           Designer names, daily treats and release limits
   limiter.js            Requests per address per minute
   blocklist.js          Names that are not allowed
@@ -97,12 +105,16 @@ web/
     util.js             Small math and text helpers, shared with the server
     media.js            Media queries and the page clock (browser only)
     storage.js          Reading and writing saved data in the browser
+    sound.js            Ambient water sound and bubbles (Web Audio), off by default
     sim/                The simulation, shared by the server and the page
       genome.js         Genes, body types, their limits, mutation and plain-language descriptions
       traits.js         Rare traits, rarity tiers and how traits are inherited
       treats.js         Daily treats: allowance, the food they drop and their names
-      names.js          Designer handles and Latin-style creature names
-      world.js          The pool simulation: movement, food, births, deaths, events, saving
+      names.js          Designer handles, Latin-style creature names and hybrid names
+      weather.js        Weather spells and how each changes food and energy
+      scenery.js        Rocks and kelp beds: placing, checking and colliding with them
+      badges.js         Designer badges and what earns each one
+      world.js          The pool simulation: movement, hunting, food, births, hybrids, night, weather, saving
       wire.js           The live stream's message format, for both ends
     live/
       connection.js     The live stream and API calls, with reconnecting
@@ -110,15 +122,18 @@ web/
       mine.js           The families this browser released
     render/
       body.js           Body outlines and parts for each body type (fins, tentacles, spots, eyes)
-      creature.js       Color palette, rare skins, creatures, shadows and food
-      water.js          WebGL water shader
+      creature.js       Color palette, rare skins, creatures, shadows, food and night lighting
+      portrait.js       A creature posed for a portrait, shared by the card and saved pictures
+      scenery.js        Rocks and swaying kelp
+      water.js          WebGL water shader, with night and weather tints
       scene.js          Camera, follow mode, zoom and pan, hit testing and ripples
     ui/
       dom.js            Element helpers
       sheet.js          Closing behavior shared by the small dialogs
       share.js          Sharing links and copying text
       family-row.js     A family as a row, shared by the panel, records and designer pages
-      card.js           Creature card and the selected-creature state
+      card.js           Creature card, family story and the selected-creature state
+      photo.js          Saving a creature as a picture
       designer.js       Designer dialog and its live preview
       treats.js         Today's treats
       guide.js          Field guide and the traits you have spotted

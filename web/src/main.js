@@ -15,6 +15,7 @@ import { createProfile } from './ui/profile.js';
 import { createKeySheet } from './ui/key.js';
 import { createPoolGestures } from './ui/pool-gestures.js';
 import { load, NAME_KEY } from './storage.js';
+import { createSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const pool = $('pool'), canvas = $('pool-creatures'), pickButton = $('pick');
@@ -30,17 +31,23 @@ const OWN_DROP = 10_000; // ms during which a broadcast drop near your own click
 const view = { selected: null, following: false };
 
 const mine = createMine();
-let hud = null, scene = null, families = null, pendingWatch = 0, routed = false;
+let hud = null, scene = null, sound = null, families = null, pendingWatch = 0, routed = false;
 const myDrops = [];
+
+// A treat landing or a creature arriving: rings on the water and, with sound on, bubbles.
+function splash(x, y, strength) {
+  scene.ripple(x, y, strength);
+  sound.splash();
+}
 
 // News from the shared pool. Your own treat drops were already shown when you made them.
 function onPoolEvent(e) {
   if (e.kind === 'drop' && e.at) {
     const [x, y] = e.at, now = Date.now();
     if (myDrops.some((d) => now - d.t < OWN_DROP && Math.hypot(d.x - x, d.y - y) < 3)) return;
-    scene.ripple(x, y, 0.9);
+    splash(x, y, 0.9);
   }
-  if (e.kind === 'release' && e.creature) scene.ripple(e.creature.spine[0].x, e.creature.spine[0].y, 1);
+  if (e.kind === 'release' && e.creature) splash(e.creature.spine[0].x, e.creature.spine[0].y, 1);
   hud.onEvent(e);
 }
 
@@ -65,6 +72,7 @@ const ownName = () => { const name = load(NAME_KEY); return typeof name === 'str
 
 hud = createHud({ stats: $('stats'), event: $('event'), world, view, onWatch: watch });
 scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool-water') });
+sound = createSound({ world, button: $('sound'), state: $('sound-state') });
 const gestures = createPoolGestures({ canvas, scene });
 const keySheet = createKeySheet({ dialog: $('key'), connection, mine });
 const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily, ownName, onKey: () => keySheet.open() });
@@ -75,6 +83,10 @@ const guide = createGuide({
 createRecords({ dialog: $('records'), openButton: $('records-open'), call, onProfile: (by) => profile.open(by), onWatchFamily: watchFamily });
 const card = createCard({
   root: $('card'), view, world, scene, returnFocus: pickButton,
+  async loadFamily(id) {
+    const res = await connection.call(`/api/families?ids=${id}`);
+    return res.ok ? res.data.families[0] ?? null : null;
+  },
   onOpen(c) {
     const fresh = guide.spot(c.g.traits);
     return fresh.length ? `New in your field guide: ${andList(fresh)}.` : '';
@@ -162,7 +174,7 @@ async function drop(x, y) {
   const id = dropping;
   endDrop();
   treats.spend(id);
-  scene.ripple(x, y, 0.9);
+  splash(x, y, 0.9);
   myDrops.push({ x: Math.round(x), y: Math.round(y), t: Date.now() });
   while (myDrops.length > 8) myDrops.shift();
   hud.onEvent({ kind: 'treat', parts: [`You dropped ${treats.named(id, 'a')} into the pool.`] });
@@ -242,6 +254,7 @@ function frame(now) {
   hud.tick(real);
   families.tick(real);
   treats.tick(real);
+  sound.tick(real);
   if (!ready) {
     ready = true;
     document.body.classList.add('is-ready');

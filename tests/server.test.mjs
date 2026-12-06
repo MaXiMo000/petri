@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { startServer, clientAddress } from '../server/app.js';
 import { createLimiter } from '../server/limiter.js';
+import { createRecords } from '../server/records.js';
 import { randomGenome } from '../web/src/sim/genome.js';
 import { isBlocked } from '../server/blocklist.js';
 
@@ -128,4 +129,27 @@ test('the favicon is served', async () => {
   const res = await get('/favicon.svg');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /image\/svg\+xml/);
+});
+
+test('a hybrid counts on both designers\' pages, and a family\'s story survives a reload of the records', () => {
+  const parents = [{ id: 1, genus: 'Scutura', species: 'errans' }, { id: 2, genus: 'Nautops', species: 'lucida' }];
+  const fam = { id: 7, genus: 'Scutops', species: 'hybrida', by: '@mira', partner: '@orso', base: randomGenome(), startDay: 3 };
+  const records = createRecords(null, () => 1);
+  records.onEvent({ kind: 'hybrid', fam, parents }, 3);
+  records.onEvent({ kind: 'hybrid', fam: { ...fam, id: 8, partner: null }, parents: [fam, parents[0]] }, 5);
+  records.observe([{ id: 7, alive: 12 }], 6);
+  records.onEvent({ kind: 'extinct', fam }, 9);
+  assert.equal(records.designer('orso').families[0].id, 7);
+  assert.equal(records.designer('mira').families.find((r) => r.id === 7).partner, '@orso');
+  assert.deepEqual(records.designer('orso').badges, ['hybrid'], 'a hybrid earns a badge for both designers');
+  const story = records.lookup([7])[0].story;
+  assert.deepEqual(story.map((m) => m.text), [
+    'Born a hybrid of Scutura errans and Nautops lucida.', 'Had a hybrid young, Scutops hybrida.', 'Grew to 10 alive at once.', 'Died out after 1 generation.',
+  ]);
+  assert.deepEqual(story.map((m) => m.day), [3, 5, 6, 9]);
+
+  const back = createRecords(JSON.parse(JSON.stringify(records.toJSON())), () => 1);
+  assert.deepEqual(back.lookup([7])[0].story, story);
+  assert.equal(back.designer('orso').count, 1);
+  assert.deepEqual(back.board([]).designers.map((d) => d.by).sort(), ['@mira', '@orso']);
 });

@@ -232,6 +232,20 @@ export function addMarkings(ctx, c) {
   for (let i = 2, end = bodyEnd(c.g); i < end; i++) ctx.lineTo(c.S[i].x, c.S[i].y);
 }
 
+// A hunter's two fangs, jutting forward from either side of the snout. Jellies and squid have none.
+export function addFangs(ctx, c) {
+  const f = c.g.form;
+  if (f === JELLY || f === SQUID) return;
+  const h = c.S[0], tip = c.O[0], len = c.g.len * 0.07, w = Math.max(h.w, c.g.len * 0.04);
+  for (let side = -1; side <= 1; side += 2) {
+    const bx = tip.x - h.fx * len * 0.6 + h.nx * side * w * 0.45, by = tip.y - h.fy * len * 0.6 + h.ny * side * w * 0.45;
+    ctx.moveTo(bx - h.fx * len * 0.3, by - h.fy * len * 0.3);
+    ctx.lineTo(bx + h.fx * len + h.nx * side * len * 0.15, by + h.fy * len + h.ny * side * len * 0.15);
+    ctx.lineTo(bx - h.nx * side * len * 0.45, by - h.ny * side * len * 0.45);
+    ctx.closePath();
+  }
+}
+
 // Two long feelers curving forward from the head.
 export function addFeelers(ctx, c) {
   const h = c.S[0], t = c.O[0], len = c.g.len * 0.5;

@@ -63,3 +63,6 @@ export function rarityOf(traits) {
 }
 
 export const oddsText = (t) => `About 1 in ${t.odds.toLocaleString('en-US')} births`;
+
+// Glowing and starlit creatures carry their own light, so they still see well at night.
+export const glows = (traits) => traits.includes('glow') || traits.includes('starlit');

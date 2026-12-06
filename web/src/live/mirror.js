@@ -1,7 +1,9 @@
 import { TAU, angleDiff } from '../util.js';
 import { sanitizeGenome } from '../sim/genome.js';
-import { DAY, makeSpine, followSpine } from '../sim/world.js';
+import { DAY, POOL_RADIUS, makeSpine, followSpine } from '../sim/world.js';
 import { TICK, readPoses, phaseStep } from '../sim/wire.js';
+import { isWeather } from '../sim/weather.js';
+import { sanitizeScenery } from '../sim/scenery.js';
 
 const EXTRAPOLATE = 1.3; // a late tick lets motion run on a little past the last pose instead of stopping dead
 const num = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -15,11 +17,11 @@ const num = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? 
 export function createMirror({ isMine, onEvent }) {
   const creatures = [], food = [], families = [];
   const creatureById = new Map(), familyById = new Map(), foodById = new Map();
-  let time = 0, since = 0, watching = 0;
+  let time = 0, since = 0, watching = 0, weather = 'calm', scenery = { rocks: [], kelp: [] };
 
   function addFamily(d) {
     if (familyById.has(d.id)) return;
-    const fam = { id: d.id, genus: d.genus, species: d.species, by: d.by, startDay: num(d.startDay), base: sanitizeGenome(d.base), gen: num(d.gen, 1), alive: 0, mine: isMine(d.id) };
+    const fam = { id: d.id, genus: d.genus, species: d.species, by: d.by, partner: typeof d.partner === 'string' ? d.partner : null, startDay: num(d.startDay), base: sanitizeGenome(d.base), gen: num(d.gen, 1), alive: 0, mine: isMine(d.id) };
     families.push(fam);
     familyById.set(fam.id, fam);
   }
@@ -79,6 +81,8 @@ export function createMirror({ isMine, onEvent }) {
     foodById.clear();
     time = num(msg.t);
     watching = num(msg.w);
+    weather = isWeather(msg.wx) ? msg.wx : 'calm';
+    scenery = sanitizeScenery(msg.sc, POOL_RADIUS) ?? { rocks: [], kelp: [] };
     since = 0;
     msg.families.forEach(addFamily);
     msg.creatures.forEach(addCreature);
@@ -101,6 +105,7 @@ export function createMirror({ isMine, onEvent }) {
     msg.fa?.forEach(addFood);
     msg.fe?.forEach(removeFood);
     if (typeof msg.w === 'number') watching = msg.w;
+    if (isWeather(msg.wx)) weather = msg.wx;
     time = Math.max(time, num(msg.t, time));
     since = 0;
   }
@@ -143,6 +148,9 @@ export function createMirror({ isMine, onEvent }) {
     family: (id) => familyById.get(id),
     livingFamilies: () => families.length,
     day: () => Math.floor(time / DAY),
+    time: () => time,
+    weather: () => weather,
+    scenery: () => scenery,
     watching: () => watching,
     // Marks a family as this browser's once the server confirms the release.
     claim(id) { const fam = familyById.get(id); if (fam) fam.mine = true; },

@@ -106,7 +106,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     }, STEP * 1000),
     setInterval(() => {
       stream.broadcast();
-      records.observe(world.families);
+      records.observe(world.families, world.day());
     }, TICK * 1000),
     setInterval(save, SAVE_EVERY),
   ];

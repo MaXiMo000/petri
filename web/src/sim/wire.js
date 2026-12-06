@@ -3,10 +3,11 @@ import { TAU } from '../util.js';
 /**
  * What the server sends over the live stream, in one place for both ends.
  *
- * init: { t, w, families: [family], creatures: [creature], food: [food] }
- * tick: { t, p: poses, b?: [creature], f?: [family], g?: [ids], fa?: [food], fe?: [ids], e?: [event], w? }
+ * init: { t, w, wx, sc, families: [family], creatures: [creature], food: [food] }
+ * tick: { t, p: poses, b?: [creature], f?: [family], g?: [ids], fa?: [food], fe?: [ids], e?: [event], w?, wx? }
  *   t time, w people watching, p one pose per creature, b born, f new families, g gone creatures,
- *   fa food added, fe food eaten, e events.
+ *   fa food added, fe food eaten, e events, wx the weather (a key of WEATHER) when it changes,
+ *   sc the pool's rocks and kelp beds (see scenery.js).
  */
 export const TICK = 0.25; // seconds between ticks
 const PHASE_WRAP = 2 * TAU; // jellies pulse at half the swimming phase, so wrap at 4π
@@ -16,7 +17,7 @@ const fixed = (v, k) => Math.round(v * k);
 // Genes to three decimals, except hue, which decides the color band and must match exactly.
 const genes = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, typeof v === 'number' && k !== 'hue' ? fixed(v, 1000) / 1000 : v]));
 
-export const encodeFamily = ({ id, genus, species, by, startDay, base, gen }) => ({ id, genus, species, by, startDay, base: genes(base), gen });
+export const encodeFamily = ({ id, genus, species, by, partner, startDay, base, gen }) => ({ id, genus, species, by, partner, startDay, base: genes(base), gen });
 
 export const encodeCreature = (c) => ({
   id: c.id, f: c.fam.id, g: genes(c.g), generation: c.generation, age: Math.round(c.age), note: c.note,

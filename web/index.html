@@ -47,6 +47,7 @@
       <div class="panel-buttons">
         <button class="btn btn-ghost" id="guide-open" type="button">Field guide <span class="count" id="guide-count" aria-hidden="true"></span></button>
         <button class="btn btn-ghost" id="records-open" type="button">Records</button>
+        <button class="btn btn-ghost" id="sound" type="button" aria-pressed="false">Sound <span class="count" id="sound-state" aria-hidden="true">off</span></button>
       </div>
     </div>
   </aside>
@@ -76,8 +77,12 @@
         <p class="card-news" hidden></p>
         <p class="card-change"></p>
         <p class="card-family"></p>
-        <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button></p>
-        <p class="card-share"><button class="link card-share-link" type="button">Share this family</button></p>
+        <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button><span class="card-partner" hidden> and <button class="link card-partner-link" type="button"></button></span></p>
+        <details class="card-story" hidden>
+          <summary>Family story</summary>
+          <ol class="card-story-list"></ol>
+        </details>
+        <p class="card-share"><button class="link card-share-link" type="button">Share this family</button> <button class="link card-photo" type="button">Save a picture</button></p>
         <div class="card-actions">
           <button class="btn btn-ink card-follow" type="button">Stop following</button>
           <button class="btn btn-line card-close" type="button">Close</button>
@@ -195,6 +200,14 @@
               <label><input type="radio" name="habit" value="2"><span>Lurks</span></label>
             </div>
             <p class="hint" id="hint-habit"></p>
+          </fieldset>
+          <fieldset class="choice" aria-describedby="hint-diet">
+            <legend class="label">Diet</legend>
+            <div class="seg">
+              <label><input type="radio" name="diet" value="0"><span>Grazes</span></label>
+              <label><input type="radio" name="diet" value="1"><span>Hunts</span></label>
+            </div>
+            <p class="hint" id="hint-diet"></p>
           </fieldset>
         </section>
 
@@ -331,6 +344,7 @@
   <div class="sheet-body">
     <p class="sheet-intro profile-summary"></p>
     <p class="profile-actions"><button class="link profile-share" type="button">Share this page</button><button class="link profile-key" type="button" hidden>Use this name on another device</button></p>
+    <ul class="profile-badges" aria-label="Badges" hidden></ul>
     <p class="profile-traits" hidden></p>
     <h3 class="rec-title profile-families-title">Families</h3>
     <ul class="rec-list profile-list"></ul>

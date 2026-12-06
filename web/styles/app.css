@@ -93,6 +93,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .btn-line { border-color: rgba(29, 50, 50, .28); color: var(--ink); }
 .btn-chip { min-height: 40px; padding: 0 var(--space-4); background: rgba(23, 44, 44, .9); color: var(--foam); font-size: var(--text-sm); }
 .btn-ghost { border-color: rgba(240, 228, 202, .28); color: var(--foam); }
+.btn-ghost[aria-pressed="true"] { border-color: var(--seaglass); }
 .btn:disabled { cursor: default; opacity: .55; }
 .btn:disabled:active { transform: none; }
 /* A small number inside a button, such as treats left today. */
