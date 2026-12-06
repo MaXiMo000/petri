@@ -52,6 +52,7 @@ legend { padding: 0; }
 .field > input, .field > .hint { grid-column: 1 / -1; }
 .field > .text-input { margin-top: var(--space-2); }
 .field > .hint { margin-top: var(--space-1); }
+.choice > .hint { margin-top: var(--space-2); }
 
 /* Sliders */
 input[type="range"] {

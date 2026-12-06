@@ -197,7 +197,7 @@ h1 { font-size: var(--h1); font-weight: 700; letter-spacing: -0.032em; line-heig
 
 .pool { position: relative; overflow: hidden; min-height: 0; isolation: isolate; background: #3D5A52; }
 .layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#pool-creatures { touch-action: manipulation; }
+#pool-creatures { touch-action: pan-y; }
 .pool-brand { display: none; }
 
 .pool-foot {

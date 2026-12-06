@@ -1,4 +1,4 @@
-import { JELLY, randomGenome, sanitizeGenome, colorIndex, hueForColor } from '../sim/genome.js';
+import { JELLY, SQUID, hasTail, randomGenome, sanitizeGenome, colorIndex, hueForColor } from '../sim/genome.js';
 import { randomGenus, cleanName, epithet } from '../sim/names.js';
 import { makeSpine, followSpine } from '../sim/world.js';
 import { computeBody } from '../render/body.js';
@@ -17,9 +17,15 @@ const WORDS = {
 const SCALE = { len: 1, girth: 100, spots: 1, speed: 100, sight: 1 };
 const ORBIT = 120; // the preview creature swims a slow circle this wide, in world units
 const MID_LEN = 38; // halfway along the length slider
-// The fins control sets a jelly's tentacles instead.
+// The fins control sets a jelly's tentacles and the size of a squid's fins instead.
 const FIN_WORDS = ['None', 'One', 'Two', 'Three'];
 const TENTACLE_WORDS = ['Four', 'Six', 'Eight', 'Ten'];
+const MANTLE_FIN_WORDS = ['None', 'Small', 'Wide', 'Skirt'];
+const HABIT_HINTS = [
+  'Roams the pool looking for food.',
+  'Swims with its family, saving energy in their wake, though they chase the same food.',
+  'Waits in place and burns little, but food has to drift its way.',
+];
 const NO_RIPPLES = new Float32Array(16);
 
 /**
@@ -39,6 +45,7 @@ export function createDesigner({ dialog, onRelease }) {
   const pet = { g: null, phase: 0, angle: 0, spine: null, scale: 0 };
   const tailField = dialog.querySelector('.field-tail'), finsLegend = dialog.querySelector('.legend-fins');
   const finLabels = [...form.querySelectorAll('input[name="fins"] + span')], ciliaLabel = dialog.querySelector('.label-cilia');
+  const habitHint = dialog.querySelector('#hint-habit');
   const releaseButton = dialog.querySelector('button[value="release"]'), errorOut = dialog.querySelector('.designer-error');
   let genus = randomGenus(), shownForm = -1, releasing = false;
   let water = null, waterTried = false, W = 0, H = 0, dpr = 1;
@@ -74,6 +81,7 @@ export function createDesigner({ dialog, onRelease }) {
       tail: f.tail.value,
       fins: f.fins.value,
       eyes: f.eyes.value,
+      habit: f.habit.value,
       speed: f.speed.value / SCALE.speed,
       sight: f.sight.value,
     });
@@ -87,22 +95,24 @@ export function createDesigner({ dialog, onRelease }) {
     f.tail.value = String(g.tail);
     f.fins.value = String(g.fins);
     f.eyes.value = String(g.eyes);
+    f.habit.value = String(g.habit);
   }
 
-  // Jellies have tentacles instead of fins and no tail, so those controls change with the form.
-  function syncForm(formValue) {
-    if (formValue === shownForm) return;
-    shownForm = formValue;
-    const jelly = formValue === JELLY;
-    tailField.hidden = jelly;
-    finsLegend.textContent = jelly ? 'Tentacles' : 'Pairs of fins';
-    finLabels.forEach((span, i) => { span.textContent = (jelly ? TENTACLE_WORDS : FIN_WORDS)[i]; });
-    ciliaLabel.textContent = jelly ? 'Frills around its bell' : 'Frills along its sides';
+  // Jellies have tentacles and squid have mantle fins, and neither has a tail, so those controls change with the form.
+  function syncForm(g) {
+    if (g.form === shownForm) return;
+    shownForm = g.form;
+    const jelly = g.form === JELLY, squid = g.form === SQUID;
+    tailField.hidden = !hasTail(g);
+    finsLegend.textContent = jelly ? 'Tentacles' : squid ? 'Fins' : 'Pairs of fins';
+    finLabels.forEach((span, i) => { span.textContent = (jelly ? TENTACLE_WORDS : squid ? MANTLE_FIN_WORDS : FIN_WORDS)[i]; });
+    ciliaLabel.textContent = jelly ? 'Frills around its bell' : squid ? 'Frills along its mantle' : 'Frills along its sides';
   }
 
   function sync() {
     pet.g = readForm();
-    syncForm(pet.g.form);
+    syncForm(pet.g);
+    habitHint.textContent = HABIT_HINTS[pet.g.habit];
     for (const k of Object.keys(WORDS)) {
       const input = f[k], word = WORDS[k](pet.g[k]);
       outputs[k].textContent = word;

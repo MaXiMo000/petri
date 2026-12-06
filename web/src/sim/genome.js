@@ -4,18 +4,23 @@ import { cleanTraits, inheritTraits, traitById } from './traits.js';
 export const SPINE_POINTS = 10;
 const COLOR_COUNT = 7;
 
-// Body forms.
+// Body forms. Jellies and squid have no tail; for them `fins` sets tentacles or the size of the mantle fins.
 const FISH = 0;
-export const RAY = 1, JELLY = 2;
-const NOUNS = ['fish', 'ray', 'jelly'];
+export const RAY = 1, JELLY = 2, EEL = 3, SQUID = 4;
+const NOUNS = ['fish', 'ray', 'jelly', 'eel', 'squid'];
+export const hasTail = (g) => g.form !== JELLY && g.form !== SQUID;
+
+// Habits: how a creature spends its time when no food is in sight.
+export const SCHOOLS = 1, LURKS = 2; // 0 roams the pool
+const HABITS = ['', 'swims in schools', 'lurks in place'];
+const HABIT_CHANGES = ['a roaming habit', 'a schooling habit', 'a lurking habit'];
 
 export const colorIndex = (g) => Math.min(COLOR_COUNT - 1, Math.floor(g.hue * COLOR_COUNT));
 export const hueForColor = (i) => (i + 0.5) / COLOR_COUNT;
 
 // Allowed range for every gene. Designs, mutations and saved pools are always clamped to these.
-// For a jelly, `fins` sets its tentacles and `tail` is unused.
 export const LIMITS = {
-  form: [0, 2],
+  form: [0, 4],
   len: [20, 56],
   girth: [0.18, 0.46],
   speed: [0.5, 1.7],
@@ -24,11 +29,13 @@ export const LIMITS = {
   tail: [0, 2],
   eyes: [1, 3],
   spots: [0, 6],
+  habit: [0, 2],
 };
 
 const TAILS = ['no tail', 'a fan tail', 'a whip tail'];
 const FINS = ['no fins', 'one pair of fins', 'two pairs of fins', 'three pairs of fins'];
 const TENTACLES = ['four tentacles', 'six tentacles', 'eight tentacles', 'ten tentacles'];
+const MANTLE_FINS = ['no fins', 'small fins', 'wide fins', 'a skirt of fins'];
 const EYES = ['', 'one eye', 'two eyes', 'three eyes'];
 
 export const tentacleCount = (g) => 4 + 2 * g.fins;
@@ -48,6 +55,7 @@ export function sanitizeGenome(raw) {
     tail: int(g.tail, LIMITS.tail),
     eyes: int(g.eyes, LIMITS.eyes),
     spots: int(g.spots, LIMITS.spots),
+    habit: int(g.habit, LIMITS.habit),
     cilia: g.cilia === true,
     traits: cleanTraits(g.traits),
   };
@@ -56,7 +64,7 @@ export function sanitizeGenome(raw) {
 export function randomGenome() {
   const r = Math.random();
   return sanitizeGenome({
-    form: r < 0.45 ? FISH : r < 0.75 ? RAY : JELLY,
+    form: r < 0.32 ? FISH : r < 0.52 ? RAY : r < 0.7 ? JELLY : r < 0.86 ? EEL : SQUID,
     hue: rand(1),
     len: rand(24, 50),
     girth: rand(0.22, 0.42),
@@ -66,6 +74,7 @@ export function randomGenome() {
     tail: Math.floor(rand(3)),
     eyes: 1 + Math.floor(rand(3)),
     spots: Math.floor(rand(7)),
+    habit: Math.floor(rand(3)),
     cilia: Math.random() < 0.4,
   });
 }
@@ -92,6 +101,7 @@ export function mutate(g, boost = 1, guarantee = false) {
   step('spots', 0.1);
   if (Math.random() < 0.05) c.tail = Math.floor(rand(3));
   if (Math.random() < 0.04) c.cilia = !c.cilia;
+  if (Math.random() < 0.03) c.habit = Math.floor(rand(3));
   return c;
 }
 
@@ -101,8 +111,9 @@ export function describe(g) {
   else if (g.len < 30) words.push('small');
   if (g.girth > 0.36) words.push('stout');
   else if (g.girth < 0.27) words.push('slender');
-  const parts = g.form === JELLY ? [TENTACLES[g.fins]] : [TAILS[g.tail], FINS[g.fins]];
-  return `${words.join(', ')} ${NOUNS[g.form]} with ${andList([...parts, EYES[g.eyes]])}.`;
+  const parts = g.form === JELLY ? [TENTACLES[g.fins]] : g.form === SQUID ? [MANTLE_FINS[g.fins]] : [TAILS[g.tail], FINS[g.fins]];
+  const habit = HABITS[g.habit] ? ` It ${HABITS[g.habit]}.` : '';
+  return `${words.join(', ')} ${NOUNS[g.form]} with ${andList([...parts, EYES[g.eyes]])}.${habit}`;
 }
 
 // What a child gained or lost compared with its parent, in plain words. New traits come first.
@@ -113,9 +124,12 @@ export function changes(parent, child) {
   else if (parent.len - child.len > 2.5) out.push(jelly ? 'a smaller bell' : 'a shorter body');
   if (child.fins !== parent.fins) {
     const more = child.fins > parent.fins;
-    out.push(jelly ? (more ? 'more tentacles' : 'fewer tentacles') : more ? 'an extra pair of fins' : 'one pair of fins fewer');
+    if (jelly) out.push(more ? 'more tentacles' : 'fewer tentacles');
+    else if (child.form === SQUID) out.push(more ? 'bigger fins' : 'smaller fins');
+    else out.push(more ? 'an extra pair of fins' : 'one pair of fins fewer');
   }
-  if (child.tail !== parent.tail && !jelly) out.push(TAILS[child.tail]);
+  if (child.tail !== parent.tail && hasTail(child)) out.push(TAILS[child.tail]);
+  if (child.habit !== parent.habit) out.push(HABIT_CHANGES[child.habit]);
   if (child.eyes !== parent.eyes) out.push(EYES[child.eyes]);
   if (child.cilia !== parent.cilia) out.push(child.cilia ? 'frills' : 'no frills');
   if (child.speed - parent.speed > 0.07) out.push('more speed');

@@ -13,6 +13,7 @@ import { createGuide } from './ui/guide.js';
 import { createRecords } from './ui/records.js';
 import { createProfile } from './ui/profile.js';
 import { createKeySheet } from './ui/key.js';
+import { createPoolGestures } from './ui/pool-gestures.js';
 import { load, NAME_KEY } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +65,7 @@ const ownName = () => { const name = load(NAME_KEY); return typeof name === 'str
 
 hud = createHud({ stats: $('stats'), event: $('event'), world, view, onWatch: watch });
 scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool-water') });
+const gestures = createPoolGestures({ canvas, scene });
 const keySheet = createKeySheet({ dialog: $('key'), connection, mine });
 const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily, ownName, onKey: () => keySheet.open() });
 const guide = createGuide({
@@ -186,6 +188,7 @@ $('drop-random').addEventListener('click', () => {
 let pointerType = 'mouse';
 canvas.addEventListener('pointerdown', (e) => { pointerType = e.pointerType; });
 canvas.addEventListener('click', (e) => {
+  if (gestures.dragged()) return;
   const hit = scene.hitTest(e.clientX, e.clientY, pointerType === 'mouse' ? 12 : 22);
   if (dropping) {
     drop(hit.x, hit.y);

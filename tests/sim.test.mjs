@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { LIMITS, sanitizeGenome, randomGenome, mutate, describe, JELLY } = await import('../web/src/sim/genome.js');
+const { LIMITS, sanitizeGenome, randomGenome, mutate, describe, JELLY, EEL, SQUID, SCHOOLS, LURKS } = await import('../web/src/sim/genome.js');
 const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
 const { cleanName, epithet } = await import('../web/src/sim/names.js');
-const { createWorld } = await import('../web/src/sim/world.js');
+const { createWorld, DAY, POOL_RADIUS, MAX_CREATURES } = await import('../web/src/sim/world.js');
 
 const assertWithinLimits = (g) => {
   for (const [k, [lo, hi]] of Object.entries(LIMITS)) assert.ok(g[k] >= lo && g[k] <= hi, `${k}=${g[k]} outside [${lo}, ${hi}]`);
@@ -59,10 +59,30 @@ test('designer names become clean handles and Latin-style species names', () => 
   assert.equal(epithet('42'), 'ignoti');
 });
 
+test('eels, squid and habits are described in plain words', () => {
+  const base = { ...randomGenome(), speed: 1, len: 36, girth: 0.3, eyes: 2 };
+  assert.match(describe(sanitizeGenome({ ...base, form: EEL, tail: 1, fins: 0, habit: SCHOOLS })), /eel with a fan tail, no fins and two eyes\. It swims in schools\.$/);
+  assert.match(describe(sanitizeGenome({ ...base, form: SQUID, fins: 3, habit: LURKS })), /squid with a skirt of fins and two eyes\. It lurks in place\.$/);
+  assert.equal(sanitizeGenome({ ...base, habit: undefined }).habit, 0, 'saves from before habits roam');
+});
+
+test('in a crowded pool only small families still breed', () => {
+  const world = createWorld({ onEvent() {} });
+  while (world.creatures.length < MAX_CREATURES - 1) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  const ready = (c) => Object.assign(c, { energy: 1.5, repro: 0, age: 2 * DAY });
+  const lone = ready(world.creatures.at(-1));
+  const big = world.families.find((f) => f.alive >= 5);
+  const elder = ready(world.creatures.find((c) => c.fam === big));
+  const bigBefore = big.alive;
+  world.simulate(0.01);
+  assert.equal(lone.fam.alive, 2, 'a lone founder breeds past the usual cap');
+  assert.ok(elder.fam.alive <= bigBefore, 'a big family waits for room');
+});
+
 test('the pool runs ten simulated minutes without breaking', () => {
   const world = createWorld({ onEvent() {} });
   for (let i = 0; i < 600 * 30; i++) world.simulate(1 / 30);
-  assert.ok(world.creatures.length > 0 && world.creatures.length <= 64, `population ${world.creatures.length}`);
+  assert.ok(world.creatures.length > 0 && world.creatures.length <= MAX_CREATURES, `population ${world.creatures.length}`);
   for (const c of world.creatures) assert.ok(Number.isFinite(c.spine[0].x) && Number.isFinite(c.spine[0].y));
 });
 
@@ -74,7 +94,7 @@ test('treats drop food of their own kind inside the pool', () => {
   const added = world.food.slice(before);
   assert.equal(added.filter((f) => f.kind === 2).length, 1);
   assert.equal(added.filter((f) => f.kind === 1).length, 8);
-  for (const f of added) assert.ok(Math.hypot(f.x, f.y) <= 420 * 0.9 + 1e-9);
+  for (const f of added) assert.ok(Math.hypot(f.x, f.y) <= POOL_RADIUS * 0.9 + 1e-9);
 });
 
 test('a saved pool comes back the same, damaged values are cleaned, and an unusable save starts fresh', () => {

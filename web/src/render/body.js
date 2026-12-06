@@ -1,20 +1,31 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, RAY, JELLY, tentacleCount } from '../sim/genome.js';
+import { SPINE_POINTS as N, RAY, JELLY, EEL, SQUID, hasTail, tentacleCount } from '../sim/genome.js';
 import { jellyPulse } from '../sim/world.js';
 
-// Where pairs of fins sit along the spine, by form and number of pairs. Jellies have none.
-const FIN_AT = [
-  [[], [3], [2, 5], [2, 4, 6]],   // fish: along the sides
-  [[], [5], [5, 7], [5, 6, 7]],   // ray: small fins behind the disc
+// Fins by form (jellies have none): where each pair sits along the spine for 0 to 3 pairs, their
+// length and width as shares of the body length, and how far they point out to the side (0 to 1).
+// A squid always has one pair at the tip of its mantle, bigger with every step of `fins`.
+const FINS = [
+  { at: [[], [3], [2, 5], [2, 4, 6]], len: 0.22, width: 0.06, out: 0.55 }, // fish: along the sides
+  { at: [[], [5], [5, 7], [5, 6, 7]], len: 0.12, width: 0.04, out: 0.55 }, // ray: small fins behind the disc
+  null,
+  { at: [[], [1], [1, 2], [1, 2, 3]], len: 0.12, width: 0.035, out: 0.7 }, // eel: just behind the head
+  { at: [[], [1], [1], [1]], len: 0.05, grow: 0.06, width: 0.035, out: 0.9 }, // squid
 ];
 const profile = (f) => Array.from({ length: N }, (_, i) => f(i / (N - 1)));
-// Body half-width along the spine, as a share of len * girth / 2.
+// Body half-width along the spine, as a share of len * girth / 2, by form. A jelly is a round bell.
 const PROFILES = [
   // Fish: rounded head, widest a third of the way back, tapering tail.
   profile((u) => Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.55) * (1 - 0.5 * u)),
   // Ray: a broad disc of wings in front of a thin tail.
   profile((u) => Math.max(1.9 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, 0.06 + (0.94 * u) / 0.6))), 0.8), 0.16 * (1 - u))),
+  null,
+  // Eel: a long, even ribbon.
+  profile((u) => 0.55 * Math.pow(Math.sin(Math.PI * (0.03 + 0.97 * u)), 0.3) * (1 - 0.55 * u)),
+  // Squid: a pointed mantle in front, a narrower head, then a bundle of arms (drawn by addArms).
+  profile((u) => (u < 0.5 ? Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, (u + 0.04) / 0.44)), 0.8) : u < 0.7 ? 0.62 : 0.03 + (0.12 * (1 - u)) / 0.3)),
 ];
+const SQUID_HEAD = 5; // spine sample where a squid's mantle ends and its eyes sit
 
 export const bellRadius = (g) => g.len * (0.14 + g.girth * 0.42);
 
@@ -29,7 +40,7 @@ export function computeBody(c) {
     c.O = Array.from({ length: 2 * N + 2 }, () => ({ x: 0, y: 0 }));
   }
   const sp = c.spine, S = c.S, g = c.g, jelly = g.form === JELLY, ray = g.form === RAY;
-  const prof = PROFILES[ray ? 1 : 0], bell = bellRadius(g);
+  const prof = PROFILES[g.form], bell = bellRadius(g);
   for (let i = 0; i < N; i++) {
     const a = sp[i > 0 ? i - 1 : 0], b = sp[i < N - 1 ? i + 1 : N - 1];
     let fx = a.x - b.x, fy = a.y - b.y;
@@ -40,6 +51,14 @@ export function computeBody(c) {
     if (jelly) {
       wave = i < 2 ? 0 : Math.sin(c.phase * 0.8 - u * 4) * g.len * 0.05 * u;
       w = i < 2 ? bell : bell * 0.3 * (1 - u);
+    } else if (g.form === EEL) {
+      // Eels throw their whole length into tight waves.
+      wave = Math.sin(c.phase - u * 7.5) * g.len * 0.085 * (0.3 + 0.8 * u);
+      w = g.len * g.girth * 0.5 * prof[i];
+    } else if (g.form === SQUID) {
+      // A squid's mantle stays straight; only its arms trail and curl.
+      wave = Math.sin(c.phase * 0.8 - u * 4) * g.len * 0.1 * Math.max(0, u - 0.55);
+      w = g.len * g.girth * 0.5 * prof[i];
     } else {
       // Rays glide on rippling wings instead of bending their whole body.
       wave = Math.sin(c.phase - u * 5.2) * g.len * 0.06 * (0.12 + u) * (ray ? 0.35 : 1);
@@ -92,13 +111,15 @@ export function addOutline(ctx, c) {
 }
 
 export function addFins(ctx, c) {
-  if (c.g.form === JELLY) return;
-  const ray = c.g.form === RAY, at = FIN_AT[c.g.form][c.g.fins], len = c.g.len * (ray ? 0.12 : 0.22), width = c.g.len * (ray ? 0.04 : 0.06);
+  const g = c.g, fin = FINS[g.form];
+  if (!fin) return;
+  const at = fin.at[g.fins], len = g.len * (fin.len + (fin.grow ?? 0) * g.fins), width = g.len * fin.width * (fin.grow ? 1 + g.fins * 0.5 : 1);
+  const out = fin.out, back = Math.sqrt(1 - out * out);
   for (let k = 0; k < at.length; k++) {
     const s = c.S[at[k]];
     for (let side = -1; side <= 1; side += 2) {
       const flap = Math.sin(c.phase * 0.6 + k * 1.3) * 0.35 * side;
-      const dx0 = s.nx * side * 0.55 - s.fx * 0.84, dy0 = s.ny * side * 0.55 - s.fy * 0.84;
+      const dx0 = s.nx * side * out - s.fx * back, dy0 = s.ny * side * out - s.fy * back;
       const cs = Math.cos(flap), sn = Math.sin(flap);
       const dx = dx0 * cs - dy0 * sn, dy = dx0 * sn + dy0 * cs, rot = Math.atan2(dy, dx);
       const cx = s.x + s.nx * side * s.w * 0.7 + dx * len * 0.5;
@@ -110,7 +131,7 @@ export function addFins(ctx, c) {
 }
 
 export function addFan(ctx, c) {
-  if (c.g.tail !== 1 || c.g.form === JELLY) return;
+  if (c.g.tail !== 1 || !hasTail(c.g)) return;
   const t = c.S[N - 1], sway = Math.sin(c.phase - 5.2) * 0.4, cs = Math.cos(sway), sn = Math.sin(sway);
   const dx = -t.fx * cs + t.fy * sn, dy = -t.fx * sn - t.fy * cs, nx = -dy, ny = dx;
   const len = c.g.len * 0.26, spread = c.g.len * 0.15, w = t.w * 0.6;
@@ -151,6 +172,30 @@ export function addTentacles(ctx, c) {
   }
 }
 
+// A squid's eight arms trail from its head, curling as it jets along.
+export function addArms(ctx, c) {
+  const S = c.S, head = S[SQUID_HEAD + 1], spread = head.w * 1.15, reach = c.g.len * 0.3;
+  for (let j = 0; j < 8; j++) {
+    const side = (j / 7) * 2 - 1;
+    let px = head.x + head.nx * side * spread, py = head.y + head.ny * side * spread;
+    ctx.moveTo(px, py);
+    for (let i = SQUID_HEAD + 2; i <= N; i++) {
+      // The last step reaches past the tail by `reach`, so arms are longer than the body bundle.
+      const s = S[Math.min(i, N - 1)], u = (i - SQUID_HEAD - 1) / (N - SQUID_HEAD - 1);
+      const curl = Math.sin(c.phase * 0.9 - u * 4 + j * 1.3) * spread * 0.6 * u;
+      const off = side * spread * (1 - u * 0.4) + curl;
+      const ext = i === N ? reach : 0;
+      const x = s.x + s.nx * off - s.fx * ext, y = s.y + s.ny * off - s.fy * ext;
+      ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+      px = x; py = y;
+    }
+    ctx.lineTo(px, py);
+  }
+}
+
+// Spine samples along the main body: a squid's mantle, or everything between head and tail.
+const bodyEnd = (g) => (g.form === SQUID ? SQUID_HEAD : N - 1);
+
 export function addFrills(ctx, c, len) {
   if (c.g.form === JELLY) {
     // A fringe all around the rim of the bell.
@@ -162,7 +207,7 @@ export function addFrills(ctx, c, len) {
     });
     return;
   }
-  for (let i = 1; i < N - 1; i++) {
+  for (let i = 1, end = bodyEnd(c.g); i < end; i++) {
     const s = c.S[i], bend = 0.55 + Math.sin(c.phase * 2.2 + i * 0.9) * 0.45, cs = Math.cos(bend), sn = Math.sin(bend);
     for (let side = -1; side <= 1; side += 2) {
       const bx = s.x + s.nx * side * s.w, by = s.y + s.ny * side * s.w;
@@ -184,7 +229,7 @@ export function addMarkings(ctx, c) {
     return;
   }
   ctx.moveTo(c.S[1].x, c.S[1].y);
-  for (let i = 2; i < N - 1; i++) ctx.lineTo(c.S[i].x, c.S[i].y);
+  for (let i = 2, end = bodyEnd(c.g); i < end; i++) ctx.lineTo(c.S[i].x, c.S[i].y);
 }
 
 // Two long feelers curving forward from the head.
@@ -202,7 +247,8 @@ export function addFeelers(ctx, c) {
   }
 }
 
-// Bands straight across the body. Callers clip them to the outline.
+// Bands straight across the body, by form. Callers clip them to the outline.
+const BAND_AT = [[2, 4, 6], [1, 3, 5], null, [1, 3, 5, 7], [1, 2, 3]];
 export function addBands(ctx, c) {
   const S = c.S;
   if (c.g.form === JELLY) {
@@ -214,7 +260,7 @@ export function addBands(ctx, c) {
     }
     return;
   }
-  for (const i of c.g.form === RAY ? [1, 3, 5] : [2, 4, 6]) {
+  for (const i of BAND_AT[c.g.form]) {
     const s = S[i], w = s.w * 1.3;
     ctx.moveTo(s.x + s.nx * w, s.y + s.ny * w);
     ctx.lineTo(s.x - s.nx * w, s.y - s.ny * w);
@@ -233,8 +279,11 @@ export function addBones(ctx, c) {
     }
     return;
   }
+  // A squid shows only the thin pen down its mantle.
+  const squid = c.g.form === SQUID;
   ctx.moveTo(S[0].x, S[0].y);
-  for (let i = 1; i < N - 1; i++) ctx.lineTo(S[i].x, S[i].y);
+  for (let i = 1, end = bodyEnd(c.g); i < end; i++) ctx.lineTo(S[i].x, S[i].y);
+  if (squid) return;
   for (let i = 2; i < N - 2; i++) {
     const s = S[i], w = s.w * 0.65;
     ctx.moveTo(s.x + s.nx * w - s.fx * w * 0.35, s.y + s.ny * w - s.fy * w * 0.35);
@@ -256,7 +305,8 @@ function spotAt(c, k, count) {
     return P;
   }
   const ray = g.form === RAY;
-  const s = ray ? c.S[1 + ((k * 3) % 5)] : c.S[2 + ((k * 5) % (N - 4))], side = (k % 2 ? 1 : -1) * (ray ? 0.55 : 0.4);
+  const s = ray ? c.S[1 + ((k * 3) % 5)] : g.form === SQUID ? c.S[1 + ((k * 3) % 4)] : c.S[2 + ((k * 5) % (N - 4))];
+  const side = (k % 2 ? 1 : -1) * (ray ? 0.55 : 0.4);
   P.x = s.x + s.nx * s.w * side;
   P.y = s.y + s.ny * s.w * side;
   P.r = s.w * (ray ? 0.12 : 0.2);
@@ -264,7 +314,7 @@ function spotAt(c, k, count) {
 }
 
 function eyeAt(c, k) {
-  const e = c.g.eyes, s = c.S[1];
+  const e = c.g.eyes, squid = c.g.form === SQUID, s = c.S[squid ? SQUID_HEAD : 1];
   const off = e === 1 ? 0 : e === 2 ? (k ? 0.45 : -0.45) : (k - 1) * 0.55;
   if (c.g.form === JELLY) {
     const r = bellRadius(c.g);
@@ -276,7 +326,7 @@ function eyeAt(c, k) {
   const forward = e === 3 && k === 1 ? s.w * 0.4 : 0;
   P.x = s.x + s.nx * s.w * off + s.fx * forward;
   P.y = s.y + s.ny * s.w * off + s.fy * forward;
-  P.r = Math.max(1.3, Math.min(s.w, c.g.len * c.g.girth * 0.5) * 0.16);
+  P.r = Math.max(1.3, Math.min(s.w, c.g.len * c.g.girth * 0.5) * (squid ? 0.24 : 0.16));
   return P;
 }
 
@@ -290,7 +340,7 @@ function starAt(c, k) {
     P.r = r * 0.07;
     return P;
   }
-  const s = c.S[1 + ((k * 7) % (N - 3))], side = spin * 1.4 - 0.7;
+  const s = c.S[1 + ((k * 5) % (bodyEnd(g) - 1))], side = spin * 1.4 - 0.7;
   P.x = s.x + s.nx * s.w * side;
   P.y = s.y + s.ny * s.w * side;
   P.r = Math.min(s.w, g.len * g.girth * 0.5) * 0.11;

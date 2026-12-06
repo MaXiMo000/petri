@@ -7,8 +7,11 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 ## Features
 
 - **One shared pool**: the pool runs on the server around the clock, and everyone who opens the page watches the same creatures live. Releases, births, deaths and treat drops show up for everyone within a quarter of a second.
-- **Three body types**: fish, rays with rippling wings, and jellies that pulse through the water trailing tentacles.
-- **Designer**: pick a body type, color, length, width, spots, frills, tail, fins or tentacles, eyes, speed and sight, and watch a live preview swim as you change them.
+- **Five body types**: fish, rays with rippling wings, jellies that pulse along trailing tentacles, eels that ripple their whole length, and squid that jet mantle-first with their arms trailing behind.
+- **Habits**: a creature roams the pool, swims in a school with its family (saving energy in their wake), or lurks in place and burns little while it waits for food to drift by.
+- **Designer**: pick a body type, color, length, width, spots, frills, tail, fins or tentacles, eyes, speed, sight and habit, and watch a live preview swim as you change them.
+- **Families that can take hold**: kin compete for the same food, so big families burn more energy, and small families breed sooner and still breed when the pool is crowded. A new design arrives well fed beside a patch of plankton and gets a fair start.
+- **Zoom and pan**: scroll or pinch to zoom into the pool, drag to look around, or press + and -.
 - **Rare traits**: some creatures are born with something nobody can design, from uncommon feelers, tiger bands and glowing spots to rare iridescent and glass bodies and two mythic skins, gilded and starlit, about 1 in 9,000 births. Traits run in families, so a lucky birth can start a line of them.
 - **Daily treats**: every visitor gets three plankton blooms, two golden krill and one moon pearl a day to drop anywhere in the pool. Krill makes whoever eats it ready to breed. A moon pearl makes the next young of whoever swallows it far more likely to carry rare traits.
 - **Designer pages**: every designer has a public page with their families, total births, longest line and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
@@ -109,7 +112,7 @@ web/
       body.js           Body outlines and parts for each body type (fins, tentacles, spots, eyes)
       creature.js       Color palette, rare skins, creatures, shadows and food
       water.js          WebGL water shader
-      scene.js          Camera, follow mode, hit testing and ripples
+      scene.js          Camera, follow mode, zoom and pan, hit testing and ripples
     ui/
       dom.js            Element helpers
       sheet.js          Closing behavior shared by the small dialogs
@@ -124,6 +127,7 @@ web/
       key.js            The designer key: use your names on another device
       families.js       Your families in the side panel
       hud.js            Population stats and the event chip
+      pool-gestures.js  Zoom and pan input on the pool (wheel, drag, pinch, keys)
 tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server

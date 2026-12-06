@@ -1,7 +1,7 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, JELLY, colorIndex } from '../sim/genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, hasTail, colorIndex } from '../sim/genome.js';
 import {
-  bellRadius, addOutline, addFins, addFan, addWhip, addTentacles, addFrills, addMarkings,
+  bellRadius, addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
   addFeelers, addBands, addBones, addSpots, addEyes, addStars,
 } from './body.js';
 
@@ -139,6 +139,11 @@ export function drawCreature(ctx, c, px) {
     addTentacles(ctx, c);
     inkLine(ctx, look, Math.max(px, g.len * 0.022), px);
   } else {
+    if (g.form === SQUID) {
+      ctx.beginPath();
+      addArms(ctx, c);
+      inkLine(ctx, look, Math.max(px, g.len * 0.022), px);
+    }
     ctx.beginPath();
     addFins(ctx, c);
     addFan(ctx, c);
@@ -147,7 +152,7 @@ export function drawCreature(ctx, c, px) {
     ctx.lineWidth = 1.1 * px;
     ctx.strokeStyle = look.edge;
     ctx.stroke();
-    if (g.tail === 2) {
+    if (g.tail === 2 && hasTail(g)) {
       ctx.beginPath();
       addWhip(ctx, c);
       ctx.lineWidth = 1.6 * px;

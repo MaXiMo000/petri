@@ -6,12 +6,14 @@ import { drawCreature, drawShadow, drawFood } from './creature.js';
 import { createWater } from './water.js';
 
 const FLAT_WATER = '#5E8F86';
+const MAX_ZOOM = 4;
 const RING = 'rgba(16,40,42,.8)';
 
 /**
  * The live pool: camera, drawing and hit testing.
  * view.selected / view.following decide what the camera follows; focus shifts the
  * followed creature away from whatever covers part of the pool (the creature card).
+ * Otherwise the camera shows the viewer's own zoom and pan (zoomAt, panBy).
  */
 export function createScene({ world, view, container, canvas, waterCanvas }) {
   const ctx = canvas.getContext('2d');
@@ -19,6 +21,7 @@ export function createScene({ world, view, container, canvas, waterCanvas }) {
   if (!water) waterCanvas.hidden = true;
 
   const cam = { x: 0, y: 0, s: 0 };
+  const own = { x: 0, y: 0, z: 1 }; // the viewer's pan, in world units, and zoom over fit()
   const focus = { dx: 0, dy: 0 };
   const ripples = new Float32Array(16);
   let W = 1, H = 1, dpr = 1, slot = 0;
@@ -39,7 +42,7 @@ export function createScene({ world, view, container, canvas, waterCanvas }) {
 
   function update(dt) {
     const base = fit(), c = view.selected;
-    let tx = 0, ty = 0, ts = base;
+    let tx = own.x, ty = own.y, ts = base * own.z;
     if (c && view.following && c.alive) {
       const m = c.spine[4];
       ts = base * (Math.min(W, H) < 600 ? 2.6 : 2.1);
@@ -79,10 +82,42 @@ export function createScene({ world, view, container, canvas, waterCanvas }) {
     }
   }
 
-  function hitTest(clientX, clientY, slackPx) {
+  const following = () => !!(view.selected && view.following && view.selected.alive);
+
+  // Screen point to world point, through the current camera.
+  function toWorld(clientX, clientY) {
     const r = canvas.getBoundingClientRect();
-    const x = (clientX - r.left - W / 2) / cam.s + cam.x;
-    const y = (clientY - r.top - H / 2) / cam.s + cam.y;
+    return { x: (clientX - r.left - W / 2) / cam.s + cam.x, y: (clientY - r.top - H / 2) / cam.s + cam.y, sx: clientX - r.left, sy: clientY - r.top };
+  }
+
+  // Keeps the view over the water (the farther in, the farther from the middle it may go),
+  // then moves the camera there at once, so the pool stays under the viewer's fingers.
+  function settle() {
+    const s = fit() * own.z, room = Math.max(0, R * 0.95 - Math.min(W, H) / (2 * s)), d = Math.hypot(own.x, own.y);
+    if (d > room) { own.x *= room / d; own.y *= room / d; }
+    cam.x = own.x; cam.y = own.y; cam.s = s;
+  }
+
+  // Zooms by `factor`, keeping the world point under the screen point where it is.
+  function zoomAt(clientX, clientY, factor) {
+    if (following()) return;
+    const p = toWorld(clientX, clientY);
+    own.z = Math.min(MAX_ZOOM, Math.max(1, own.z * factor));
+    const s = fit() * own.z;
+    own.x = p.x - (p.sx - W / 2) / s;
+    own.y = p.y - (p.sy - H / 2) / s;
+    settle();
+  }
+
+  function panBy(dx, dy) {
+    if (following()) return;
+    own.x -= dx / cam.s;
+    own.y -= dy / cam.s;
+    settle();
+  }
+
+  function hitTest(clientX, clientY, slackPx) {
+    const { x, y } = toWorld(clientX, clientY);
     let creature = null, best = slackPx / cam.s;
     for (const c of world.creatures) {
       if (!c.S) continue;
@@ -103,5 +138,5 @@ export function createScene({ world, view, container, canvas, waterCanvas }) {
   }
 
   resize();
-  return { resize, update, render, hitTest, ripple, focus };
+  return { resize, update, render, hitTest, ripple, focus, zoomAt, panBy, zoomed: () => own.z > 1.01 };
 }
