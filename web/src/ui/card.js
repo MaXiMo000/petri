@@ -5,6 +5,7 @@ import { ageText } from '../sim/world.js';
 import { computeBody } from '../render/body.js';
 import { drawCreature, drawShadow } from '../render/creature.js';
 import { setText } from './dom.js';
+import { shareLink } from './share.js';
 
 /**
  * The card for the creature you are watching. It owns the selection: opening it selects
@@ -18,7 +19,7 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
     portrait: q('.card-portrait'), name: q('.card-name'), binomial: q('.card-binomial'), who: q('.card-who'),
     desc: q('.card-desc'), change: q('.card-change'), family: q('.card-family'), follow: q('.card-follow'), close: q('.card-close'),
     rarity: q('.card-rarity'), tier: q('.card-rarity .tier'), traits: q('.card-traits'), news: q('.card-news'),
-    by: q('.card-by'), designer: q('.card-designer'),
+    by: q('.card-by'), designer: q('.card-designer'), share: q('.card-share-link'),
   };
   const pctx = el.portrait.getContext('2d');
   const pool = root.parentElement;
@@ -139,6 +140,10 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
   });
   el.close.addEventListener('click', () => { close(); returnFocus.focus(); });
   el.designer.addEventListener('click', () => { if (view.selected) onProfile(view.selected.fam.by); });
+  el.share.addEventListener('click', () => {
+    const fam = view.selected?.fam;
+    if (fam) shareLink(el.share, `${location.origin}/#f${fam.id}`, `${binomial(fam)} in Petri`);
+  });
 
   return { open, close, measure, renderPortrait, tick };
 }

@@ -5,7 +5,7 @@ const KEY = /^[0-9a-f]{64}$/;
 const RELEASE_GAP = 30_000;      // ms between one visitor's releases
 const RELEASES_PER_DAY = 12;     // per visitor
 const NETWORK_RELEASES = 40;     // per IP address per day, for everyone behind it together
-const NETWORK_TREATS = 4 * Object.values(TREATS).reduce((n, t) => n + t.perDay, 0); // four visitors' worth per network per day
+const NETWORK_TREATS = 8 * Object.values(TREATS).reduce((n, t) => n + t.perDay, 0); // eight visitors' worth per network per day
 const HANDLES_PER_KEY = 5;
 
 // Visitors identify themselves with a random key kept in their browser. Only its hash is stored.

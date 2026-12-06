@@ -1,4 +1,4 @@
-/* Pool records and designer pages: lists of families and designers on sand. */
+/* Pool records, designer pages and the designer key: lists of families and designers on sand. */
 
 .records-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-5); margin-top: var(--space-5); }
 .rec-title { margin: 0 0 var(--space-3); font-size: var(--text-base); font-weight: 700; letter-spacing: -0.01em; }
@@ -28,6 +28,16 @@
 .profile-traits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
 .profile-traits-label { margin-right: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); }
 .profile-families-title { margin-top: var(--space-6); }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); margin-top: var(--space-2); font-size: var(--text-sm); }
+.profile-actions .link { margin-left: 0; color: var(--ink); }
+
+/* The designer key: this browser's key to copy, and a form to paste one from another device. */
+.key-row, .key-form { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
+.key-row .text-input, .key-form .text-input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 16px; }
+.key-row .btn, .key-form .btn { flex: none; }
+.key-form .text-input:placeholder-shown { font-family: inherit; }
+.key-paste-title { margin: var(--space-6) 0 var(--space-1); }
+.key-error { margin-top: var(--space-3); color: var(--error); font-size: var(--text-sm); font-weight: 600; text-wrap: pretty; }
 
 @media (max-width: 680px) {
   .records-grid { grid-template-columns: minmax(0, 1fr); }

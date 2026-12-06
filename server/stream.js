@@ -9,7 +9,7 @@ const encodeEvent = (e) => ({ kind: e.kind, tier: e.tier, fam: e.fam?.id, c: e.c
  * The live view of the pool, sent as server-sent events. A new viewer gets the whole pool once
  * ("init"), then every viewer gets the same small update ("tick") a few times a second.
  */
-export function createStream({ world, maxViewers = 500, maxPerAddress = 12 }) {
+export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
   const viewers = new Set();
   const perAddress = new Map();
   let creatureIds = new Set(), foodIds = new Set(), familyIds = new Set(world.families.map((f) => f.id));

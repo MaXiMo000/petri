@@ -4,23 +4,30 @@ import { cleanName } from '../sim/names.js';
 import { createSheet } from './sheet.js';
 import { el } from './dom.js';
 import { familyRow, familyStatus } from './family-row.js';
+import { shareLink } from './share.js';
 
 /**
  * A designer's public page: when they started, their totals, the rare traits their families
  * bred and every family they released. Living families can be watched from here.
+ * ownName() is the name this browser designs under; its own page offers onKey.
  */
-export function createProfile({ dialog, call, onWatchFamily }) {
+export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
   createSheet(dialog);
   const title = dialog.querySelector('#profile-title'), summary = dialog.querySelector('.profile-summary');
   const traits = dialog.querySelector('.profile-traits'), list = dialog.querySelector('.profile-list');
   const familiesTitle = dialog.querySelector('.profile-families-title');
-  let asked = 0;
+  const actions = dialog.querySelector('.profile-actions'), share = actions.querySelector('.profile-share'), key = actions.querySelector('.profile-key');
+  let asked = 0, shown = '';
+  share.addEventListener('click', () => shareLink(share, `${location.origin}/#@${shown}`, `@${shown} in Petri`));
+  key.addEventListener('click', onKey);
 
   async function open(by) {
     const handle = cleanName(by), ask = ++asked;
+    shown = handle;
     title.textContent = `@${handle}`;
+    key.hidden = handle !== ownName();
     summary.textContent = 'Looking through the records…';
-    traits.hidden = familiesTitle.hidden = true;
+    traits.hidden = familiesTitle.hidden = actions.hidden = true;
     list.replaceChildren();
     if (!dialog.open) dialog.showModal();
     const res = await call(`/api/designers/${handle}`);
@@ -36,7 +43,7 @@ export function createProfile({ dialog, call, onWatchFamily }) {
       const t = traitById(id);
       return el('span', `tier tier-${t.tier}`, t.name);
     }));
-    familiesTitle.hidden = false;
+    familiesTitle.hidden = actions.hidden = false;
     list.replaceChildren(...d.families.map((r) => {
       const row = familyRow(r, r.alive > 0 ? () => onWatchFamily(r.id) : null);
       row.meta.textContent = familyStatus(r);

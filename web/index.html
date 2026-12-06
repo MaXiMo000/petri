@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#213838">
-<meta name="description" content="A shared rock pool where every creature was designed by someone, then left to evolve.">
+<meta name="description" content="A shared rock pool online. Design a creature, let it go, and watch its family evolve live with everyone else's.">
+<meta property="og:title" content="Petri">
+<meta property="og:description" content="A shared rock pool online. Design a creature, let it go, and watch its family evolve live with everyone else's.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
 <title>Petri</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap">
@@ -23,8 +28,8 @@
   <aside class="panel">
     <p class="wordmark">Petri</p>
     <div class="pitch">
-      <h1>Every creature here was designed by someone, then left to evolve.</h1>
-      <p class="sub">Design one, let it go, and follow its family for as long as it lasts.</p>
+      <h1>Design a creature, let it go, and watch it evolve with everyone else's.</h1>
+      <p class="sub">Each family here began as someone's design or drifted in on the tide. Follow yours for as long as it lasts.</p>
       <div class="cta">
         <button class="btn btn-primary btn-large" id="design" type="button">Design a creature</button>
         <button class="btn btn-ghost btn-large" id="feed" type="button">Feed the pool <span class="count" id="feed-count" aria-hidden="true"></span></button>
@@ -72,6 +77,7 @@
         <p class="card-change"></p>
         <p class="card-family"></p>
         <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button></p>
+        <p class="card-share"><button class="link card-share-link" type="button">Share this family</button></p>
         <div class="card-actions">
           <button class="btn btn-ink card-follow" type="button">Stop following</button>
           <button class="btn btn-line card-close" type="button">Close</button>
@@ -186,7 +192,7 @@
           <div class="field">
             <label class="label" for="f-designer">Your name</label>
             <input class="text-input" id="f-designer" name="designer" type="text" maxlength="16" autocomplete="nickname" autocapitalize="off" spellcheck="false" placeholder="mira" aria-describedby="hint-designer">
-            <p class="hint" id="hint-designer">Shown on your public designer page. Letters and numbers only. The name stays yours on this browser.</p>
+            <p class="hint" id="hint-designer">Shown on your public designer page. Letters and numbers only. The name stays yours on this browser. <button class="link key-open" type="button">Use it on another device</button></p>
           </div>
         </section>
       </div>
@@ -313,9 +319,32 @@
   </header>
   <div class="sheet-body">
     <p class="sheet-intro profile-summary"></p>
+    <p class="profile-actions"><button class="link profile-share" type="button">Share this page</button><button class="link profile-key" type="button" hidden>Use this name on another device</button></p>
     <p class="profile-traits" hidden></p>
     <h3 class="rec-title profile-families-title">Families</h3>
     <ul class="rec-list profile-list"></ul>
+  </div>
+</dialog>
+<dialog class="modal sheet" id="key" aria-labelledby="key-title">
+  <header class="modal-head">
+    <h2 id="key-title">Your designer key</h2>
+    <button class="icon-btn" type="button" data-dismiss aria-label="Close">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="sheet-body">
+    <p class="sheet-intro">Your designer names belong to this browser&rsquo;s key. Paste it on another phone or computer to design under the same names there. Anyone with the key can, so keep it private.</p>
+    <div class="key-row">
+      <input class="text-input key-value" type="text" readonly aria-label="This browser's designer key" spellcheck="false">
+      <button class="btn btn-ink key-copy" type="button">Copy</button>
+    </div>
+    <h3 class="rec-title key-paste-title">Have a key from another device?</h3>
+    <p class="hint">Using it here replaces this browser&rsquo;s own key, so copy that first if it has names you want to keep.</p>
+    <form class="key-form">
+      <input class="text-input" name="key" type="text" aria-label="Designer key from another device" placeholder="Paste the key here" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn btn-line" type="submit">Use this key</button>
+    </form>
+    <p class="key-error" role="alert" hidden></p>
   </div>
 </dialog>
 </body>

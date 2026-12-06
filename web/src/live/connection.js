@@ -4,10 +4,12 @@ const KEY = 'petri.key';
 const IDLE_CLOSE = 60_000; // ms a hidden tab keeps its live stream before letting it go
 const RETRY = 10_000;      // ms before trying again after the server turned the stream away
 
+export const isVisitorKey = (k) => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
+
 // A random key that identifies this browser to the server, so its names and treats stay its own.
 function visitorKey() {
   const saved = load(KEY);
-  if (typeof saved === 'string' && /^[0-9a-f]{64}$/.test(saved)) return saved;
+  if (isVisitorKey(saved)) return saved;
   const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
   save(KEY, key);
   return key;
@@ -58,12 +60,13 @@ export function createConnection({ onInit, onTick, onStatus }) {
     else open();
   });
 
-  // Calls the API. Resolves to { ok, data } or { ok: false, error } with a message to show.
-  async function call(path, body) {
+  // Calls the API, as this browser or as another visitor key (asKey). Resolves to { ok, data }
+  // or { ok: false, error } with a message to show.
+  async function call(path, body, asKey = key) {
     try {
       const res = await fetch(path, body === undefined
-        ? { headers: { 'X-Petri-Key': key } }
-        : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Petri-Key': key }, body: JSON.stringify(body) });
+        ? { headers: { 'X-Petri-Key': asKey } }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Petri-Key': asKey }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       return res.ok ? { ok: true, data } : { ok: false, error: data.error ?? 'Something went wrong. Try again.' };
     } catch {
@@ -72,5 +75,6 @@ export function createConnection({ onInit, onTick, onStatus }) {
   }
 
   open();
-  return { call };
+  // adopt() makes another visitor key this browser's own from the next page load.
+  return { call, key, adopt: (newKey) => save(KEY, newKey) };
 }

@@ -4,7 +4,7 @@ import { makeSpine, followSpine } from '../sim/world.js';
 import { computeBody } from '../render/body.js';
 import { PALETTE, drawCreature, drawShadow } from '../render/creature.js';
 import { createWater } from '../render/water.js';
-import { load, save } from '../storage.js';
+import { load, save, NAME_KEY } from '../storage.js';
 
 // Plain words for slider values; the scale for each slider's raw value is in SCALE.
 const WORDS = {
@@ -17,7 +17,6 @@ const WORDS = {
 const SCALE = { len: 1, girth: 100, spots: 1, speed: 100, sight: 1 };
 const ORBIT = 120; // the preview creature swims a slow circle this wide, in world units
 const MID_LEN = 38; // halfway along the length slider
-const NAME_KEY = 'petri.name';
 // The fins control sets a jelly's tentacles instead.
 const FIN_WORDS = ['None', 'One', 'Two', 'Three'];
 const TENTACLE_WORDS = ['Four', 'Six', 'Eight', 'Ten'];

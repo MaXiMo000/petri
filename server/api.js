@@ -2,9 +2,11 @@ import { TREATS, isTreat, untilNextTreatDay } from '../web/src/sim/treats.js';
 import { cleanName, epithet, isGenus, randomGenus } from '../web/src/sim/names.js';
 import { hashKey } from './visitors.js';
 import { isBlocked } from './blocklist.js';
+import { createLimiter } from './limiter.js';
 
 const BODY_LIMIT = 8 * 1024;
 const RECORDS_FOR = 5000; // ms a records board is reused before it is worked out again
+const API_PER_MINUTE = 300; // requests to /api/ from one address, stream connections included
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -47,6 +49,7 @@ function visitor(req) {
 /** The JSON API next to the live stream. Returns false for paths it does not own. */
 export function createApi({ world, records, visitors, stream }) {
   let board = null, boardAt = 0;
+  const allowed = createLimiter({ limit: API_PER_MINUTE, windowMs: 60_000 });
 
   const routes = {
     'GET /api/stream': (req, res, { ip }) => stream.connect(req, res, ip),
@@ -107,6 +110,10 @@ export function createApi({ world, records, visitors, stream }) {
     if (!designer && !route) {
       if (!url.pathname.startsWith('/api/')) return false;
       send(res, 404, { error: 'Nothing here.' });
+      return true;
+    }
+    if (!allowed(ip)) {
+      send(res, 429, { error: 'Too many requests from this network. Wait a minute and try again.' }, { 'Retry-After': '60' });
       return true;
     }
     try {

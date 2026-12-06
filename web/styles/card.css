@@ -33,8 +33,9 @@
 .card-name:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .card-who { margin-top: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .card-body { padding: var(--space-4) var(--space-6) var(--space-6); font-size: var(--text-base); }
-.card-change, .card-family, .card-by { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
-.card-by .link { color: var(--ink); }
+.card-change, .card-family, .card-by, .card-share { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
+.card-by .link, .card-share .link { color: var(--ink); }
+.card-share .link { margin-left: 0; }
 .card-rarity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 600; }
 .card-news { margin-top: var(--space-2); padding: 6px var(--space-3); border-radius: var(--radius-sm); background: rgba(29, 50, 50, .08); font-size: var(--text-sm); }
 .card-actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
@@ -49,7 +50,7 @@
   .card-actions { margin-top: var(--space-4); }
 }
 
-/* Bottom sheet. Keep in sync with `stacked` in src/util.js. */
+/* Bottom sheet. Keep in sync with `stacked` in src/media.js. */
 @media (max-width: 560px), (max-width: 860px) and (orientation: portrait) {
   .card {
     top: auto;

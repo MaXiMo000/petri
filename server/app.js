@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createWorld } from '../web/src/sim/world.js';
 import { TICK } from '../web/src/sim/wire.js';
@@ -19,10 +20,17 @@ const CSP = [
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
 
-// Behind a proxy the visitor's address is the last one the proxy added; earlier ones can be made up.
-function clientAddress(req, trustProxy) {
-  const forwarded = trustProxy && req.headers['x-forwarded-for'];
-  return forwarded ? forwarded.split(',').at(-1).trim() : req.socket.remoteAddress ?? 'unknown';
+// Behind a proxy the socket address is the proxy's. Cloudflare (in front of Render) replaces
+// CF-Connecting-IP with the real visitor on every request; otherwise the last X-Forwarded-For
+// entry is the one the proxy added, and earlier ones can be made up.
+export function clientAddress(req, trustProxy) {
+  if (trustProxy) {
+    const cloudflare = req.headers['cf-connecting-ip'];
+    if (typeof cloudflare === 'string' && isIP(cloudflare.trim())) return cloudflare.trim();
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) return forwarded.split(',').at(-1).trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
 }
 
 /**
@@ -83,6 +91,10 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
       res.end('Something went wrong.');
     }
   });
+
+  // Slow or stalled request uploads are cut off; the live stream is a response, so it is not affected.
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 30_000;
 
   let last = performance.now();
   const timers = [

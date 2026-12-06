@@ -11,7 +11,8 @@ version or commit you tested.
 
 Petri is one Node server that runs a shared pool and serves the page. There are no accounts and
 no passwords. Each browser makes a random visitor key that keeps its designer names and daily
-treats its own. Designer names, the families people release and their history are public.
+treats its own; copying that key to another browser carries the names along. Designer names, the
+families people release and their history are public.
 
 ## Protections
 
@@ -19,7 +20,10 @@ treats its own. Designer names, the families people release and their history ar
 - Every request is checked on the server: genes are clamped to fixed ranges, designer names are
   reduced to lowercase letters and digits and checked against a list of names that are not
   allowed, and creature names must be ones the designer can produce.
-- Releases and treats are limited per visitor and per network address, per day.
+- Releases and treats are limited per visitor and per network address, per day, and every
+  network address has a cap on API requests per minute. Behind Cloudflare the real visitor
+  address is used, not the proxy's.
+- Slow or stalled requests are cut off.
 - The API only accepts small JSON bodies with a custom header, which other sites cannot send
   from a visitor's browser.
 - The number of live viewers is capped overall and per network address, and viewers that fall

@@ -134,6 +134,12 @@ export function createMirror({ isMine, onEvent }) {
   return {
     creatures, food, families, init, tick, advance, relativeNear,
     creature: (id) => creatureById.get(id),
+    // A family's youngest member, where its story is going; null when none are alive.
+    youngest(famId) {
+      let best = null;
+      for (const c of creatures) if (c.fam.id === famId && (!best || c.generation > best.generation)) best = c;
+      return best;
+    },
     family: (id) => familyById.get(id),
     livingFamilies: () => families.length,
     day: () => Math.floor(time / DAY),

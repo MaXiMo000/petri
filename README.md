@@ -1,6 +1,6 @@
 # Petri
 
-A rock pool where every creature was designed by someone, then left to evolve.
+A shared rock pool online where the creatures people design are left to evolve.
 
 Design a creature, let it go, and follow its family for as long as it lasts. Each birth copies the parent's genes with small mutations, so families drift away from the original design over the generations, and some die out.
 
@@ -11,7 +11,8 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **Designer**: pick a body type, color, length, width, spots, frills, tail, fins or tentacles, eyes, speed and sight, and watch a live preview swim as you change them.
 - **Rare traits**: some creatures are born with something nobody can design, from uncommon feelers, tiger bands and glowing spots to rare iridescent and glass bodies and two mythic skins, gilded and starlit, about 1 in 9,000 births. Traits run in families, so a lucky birth can start a line of them.
 - **Daily treats**: every visitor gets three plankton blooms, two golden krill and one moon pearl a day to drop anywhere in the pool. Krill makes whoever eats it ready to breed. A moon pearl makes the next young of whoever swallows it far more likely to carry rare traits.
-- **Designer pages**: every designer has a public page with their families, total births, longest line and the rare traits their families bred. A name belongs to the browser that used it first.
+- **Designer pages**: every designer has a public page with their families, total births, longest line and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
+- **Share links**: any family or designer page can be shared. On phones it opens the share sheet; elsewhere the link is copied. Opening `/#f12` follows family 12 and `/#@mira` opens a designer's page.
 - **Pool records**: the biggest families right now, the longest lines ever, the top designers and the latest rare births.
 - **Field guide**: every rare trait, grouped by rarity, with its odds and who first bred it in the pool. A trait is added to your guide the first time you open the card of a creature that has it.
 - **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away.
@@ -37,7 +38,7 @@ Settings come from environment variables. See `.env.example`.
 | `PORT` | `8080` | Port to listen on |
 | `HOST` | `0.0.0.0` | Address to listen on |
 | `DATA_DIR` | `data` | Folder for the saved pool, records and visitor limits. It must survive restarts. |
-| `TRUST_PROXY` | unset | Set to `1` behind exactly one reverse proxy, so visitor addresses come from `X-Forwarded-For` |
+| `TRUST_PROXY` | unset | Set to `1` behind a reverse proxy. Visitor addresses then come from `CF-Connecting-IP` when Cloudflare is in front (as on Render), otherwise from the last `X-Forwarded-For` entry. |
 | `NODE_ENV` | unset | `production` turns on Strict-Transport-Security. Use it only behind HTTPS. |
 
 ## Deploy
@@ -73,11 +74,13 @@ server/
   api.js                Releases, treats, records, designer pages and family lookups
   records.js            Public history: designed families, firsts and rare births
   visitors.js           Designer names, daily treats and release limits
+  limiter.js            Requests per address per minute
   blocklist.js          Names that are not allowed
   static.js             Serves the page from memory with gzip and ETags
   store.js              Saving and loading JSON files safely
 web/
-  index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page
+  index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page, designer key
+  favicon.svg           Tab icon
   styles/
     app.css             Tokens, base styles, buttons, rarity badges and the page layout
     card.css            Creature card (side panel on wide screens, bottom sheet on phones)
@@ -85,7 +88,7 @@ web/
     designer.css        Designer dialog
     treats.css          Today's treats
     guide.css           Field guide
-    records.css         Pool records and designer pages
+    records.css         Pool records, designer pages and the designer key
   src/
     main.js             Wires the page together and runs the frame loop
     util.js             Small math and text helpers, shared with the server
@@ -110,6 +113,7 @@ web/
     ui/
       dom.js            Element helpers
       sheet.js          Closing behavior shared by the small dialogs
+      share.js          Sharing links and copying text
       family-row.js     A family as a row, shared by the panel, records and designer pages
       card.js           Creature card and the selected-creature state
       designer.js       Designer dialog and its live preview
@@ -117,6 +121,7 @@ web/
       guide.js          Field guide and the traits you have spotted
       records.js        Pool records
       profile.js        Designer pages
+      key.js            The designer key: use your names on another device
       families.js       Your families in the side panel
       hud.js            Population stats and the event chip
 tests/

@@ -12,7 +12,8 @@ import { createTreats } from './ui/treats.js';
 import { createGuide } from './ui/guide.js';
 import { createRecords } from './ui/records.js';
 import { createProfile } from './ui/profile.js';
-import { load } from './storage.js';
+import { createKeySheet } from './ui/key.js';
+import { load, NAME_KEY } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const pool = $('pool'), canvas = $('pool-creatures'), pickButton = $('pick');
@@ -28,7 +29,7 @@ const OWN_DROP = 10_000; // ms during which a broadcast drop near your own click
 const view = { selected: null, following: false };
 
 const mine = createMine();
-let hud = null, scene = null, families = null, pendingWatch = 0;
+let hud = null, scene = null, families = null, pendingWatch = 0, routed = false;
 const myDrops = [];
 
 // News from the shared pool. Your own treat drops were already shown when you made them.
@@ -47,6 +48,10 @@ const connection = createConnection({
   onInit(msg, fresh) {
     world.init(msg);
     families.refresh(fresh);
+    if (!routed) {
+      routed = true;
+      route();
+    }
   },
   onTick: (msg) => world.tick(msg),
   onStatus(status) {
@@ -55,10 +60,12 @@ const connection = createConnection({
   },
 });
 const call = connection.call;
+const ownName = () => { const name = load(NAME_KEY); return typeof name === 'string' ? name : ''; };
 
 hud = createHud({ stats: $('stats'), event: $('event'), world, view, onWatch: watch });
 scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool-water') });
-const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily });
+const keySheet = createKeySheet({ dialog: $('key'), connection, mine });
+const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily, ownName, onKey: () => keySheet.open() });
 const guide = createGuide({
   dialog: $('guide'), openButton: $('guide-open'), count: $('guide-count'),
   loadFirsts: async () => { const res = await call('/api/records'); return res.ok ? res.data.firsts : null; },
@@ -103,20 +110,30 @@ function watch(c) {
   showPool();
 }
 
-// Watches a family's youngest member, from the records or a designer's page.
+// Watches a family's youngest member, from the records, a designer's page or a shared link.
 function watchFamily(id) {
-  let best = null;
-  for (const c of world.creatures) if (c.fam.id === id && (!best || c.generation > best.generation)) best = c;
-  if (best) watch(best);
+  const c = world.youngest(id);
+  if (c) watch(c);
   else hud.onEvent({ kind: 'notice', parts: ['That family is no longer in the pool.'] });
 }
 
+// Shared links: #@name opens a designer's page and #f12 follows family 12. The hash is cleared
+// once handled, so opening the same link again works and reloading does not repeat it.
+function route() {
+  const hash = location.hash.slice(1);
+  if (!hash) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (hash.startsWith('@')) profile.open(hash.slice(1));
+  else if (/^f\d{1,9}$/.test(hash)) watchFamily(Number(hash.slice(1)));
+}
+addEventListener('hashchange', () => { if (routed) route(); });
+
 // The link to your own designer page appears once you have a name.
 function showMyPage() {
-  const name = load('petri.name');
-  $('my-page').hidden = !(typeof name === 'string' && name);
+  $('my-page').hidden = !ownName();
 }
-$('my-page').addEventListener('click', () => profile.open(load('petri.name')));
+$('my-page').addEventListener('click', () => profile.open(ownName()));
+for (const button of document.querySelectorAll('.key-open')) button.addEventListener('click', () => keySheet.open());
 showMyPage();
 
 // Feeding: pick a treat, then click or tap the pool where it should land.

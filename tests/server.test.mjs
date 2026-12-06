@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { startServer } from '../server/app.js';
+import { startServer, clientAddress } from '../server/app.js';
+import { createLimiter } from '../server/limiter.js';
 import { randomGenome } from '../web/src/sim/genome.js';
 import { isBlocked } from '../server/blocklist.js';
 
@@ -107,4 +108,24 @@ test('the name filter blocks offensive names but not ordinary words that contain
   assert.ok(isBlocked('Sh1t'));
   assert.ok(isBlocked('anal'));
   for (const name of ['grape', 'peacock', 'analyst', 'scunthorpe'.replace('cunt', 'cot'), 'cucumber']) assert.ok(!isBlocked(name), name);
+});
+
+test('visitor addresses come from the proxy only when it is trusted, and Cloudflare wins', () => {
+  const req = (headers) => ({ headers, socket: { remoteAddress: '10.0.0.1' } });
+  assert.equal(clientAddress(req({ 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '1.1.1.1, 172.16.0.9' }), true), '203.0.113.7');
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '1.1.1.1, 172.16.0.9' }), true), '172.16.0.9', 'made-up earlier entries are ignored');
+  assert.equal(clientAddress(req({ 'cf-connecting-ip': 'not an address', 'x-forwarded-for': '172.16.0.9' }), true), '172.16.0.9');
+  assert.equal(clientAddress(req({ 'cf-connecting-ip': '203.0.113.7' }), false), '10.0.0.1');
+});
+
+test('the request limiter counts per address and starts over each window', () => {
+  const hit = createLimiter({ limit: 2, windowMs: 1000 });
+  assert.deepEqual([hit('a', 0), hit('a', 10), hit('a', 20), hit('b', 30)], [true, true, false, true]);
+  assert.equal(hit('a', 1000), true);
+});
+
+test('the favicon is served', async () => {
+  const res = await get('/favicon.svg');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /image\/svg\+xml/);
 });

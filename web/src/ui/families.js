@@ -15,13 +15,6 @@ export function createFamilies({ root, list, mine, pool, call, onWatch, onAway }
   const records = new Map();
   let clock = 0;
 
-  // The family's youngest generation is where its story is going.
-  function youngest(id) {
-    let best = null;
-    for (const c of pool.creatures) if (c.fam.id === id && (!best || c.generation > best.generation)) best = c;
-    return best;
-  }
-
   function status(r) {
     const live = pool.family(r.id);
     if (live) return { text: `${live.alive} alive, generation ${live.gen}`, alive: true };
@@ -34,7 +27,7 @@ export function createFamilies({ root, list, mine, pool, call, onWatch, onAway }
     root.hidden = shown.length === 0;
     if (shown.length !== rows.size || shown.some((r) => !rows.has(r.id))) {
       rows.clear();
-      for (const r of shown) rows.set(r.id, familyRow(r, () => { const c = youngest(r.id); if (c) onWatch(c); }));
+      for (const r of shown) rows.set(r.id, familyRow(r, () => { const c = pool.youngest(r.id); if (c) onWatch(c); }));
       list.replaceChildren(...shown.map((r) => rows.get(r.id).li));
     }
     for (const r of shown) {

@@ -1,6 +1,9 @@
 // Small JSON store in localStorage. Storage can be missing, full or blocked (private browsing);
 // then nothing is kept between visits and the page carries on.
 
+// The designer name this browser used last.
+export const NAME_KEY = 'petri.name';
+
 export function load(key) {
   try {
     const raw = localStorage.getItem(key);
