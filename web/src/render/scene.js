@@ -59,7 +59,7 @@ export function createScene({ world, view, container, canvas, waterCanvas }) {
 
     const s = cam.s, px = 1 / s;
     ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (W / 2 - cam.x * s), dpr * (H / 2 - cam.y * s));
-    drawFood(ctx, world.food);
+    drawFood(ctx, world.food, px, time);
     for (const c of world.creatures) computeBody(c);
     for (const c of world.creatures) drawShadow(ctx, c);
     for (const c of world.creatures) drawCreature(ctx, c, px);

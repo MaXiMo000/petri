@@ -6,6 +6,9 @@ export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 // Cheap bell curve in roughly [-1.5, 1.5].
 export const gauss = () => Math.random() + Math.random() + Math.random() - 1.5;
 
+// "a", "a and b", "a, b and c".
+export const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0] ?? '');
+
 export function angleDiff(a, b) {
   let d = (a - b) % TAU;
   if (d > Math.PI) d -= TAU;

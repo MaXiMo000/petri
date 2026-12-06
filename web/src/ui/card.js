@@ -1,24 +1,26 @@
 import { describe } from '../sim/genome.js';
+import { TIER_NAMES, rarityOf, traitById } from '../sim/traits.js';
 import { binomial } from '../sim/names.js';
 import { ageText } from '../sim/world.js';
 import { computeBody } from '../render/body.js';
 import { drawCreature, drawShadow } from '../render/creature.js';
-
-const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+import { setText } from './dom.js';
 
 /**
  * The card for the creature you are watching. It owns the selection: opening it selects
  * and follows a creature, closing it lets the camera drift back to the whole pool.
+ * onOpen(creature) runs as it opens and returns a short note for the card, or ''.
  */
-export function createCard({ root, view, world, scene, returnFocus }) {
+export function createCard({ root, view, world, scene, returnFocus, onOpen }) {
   const q = (sel) => root.querySelector(sel);
   const el = {
     portrait: q('.card-portrait'), name: q('.card-name'), binomial: q('.card-binomial'), who: q('.card-who'),
     desc: q('.card-desc'), change: q('.card-change'), family: q('.card-family'), follow: q('.card-follow'), close: q('.card-close'),
+    rarity: q('.card-rarity'), tier: q('.card-rarity .tier'), traits: q('.card-traits'), news: q('.card-news'),
   };
   const pctx = el.portrait.getContext('2d');
   const pool = root.parentElement;
-  let pw = 0, ph = 0, dpr = 1, sand = null, tickClock = 0;
+  let pw = 0, ph = 0, dpr = 1, sand = null, tickClock = 0, news = '';
 
   function measure() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -48,6 +50,16 @@ export function createCard({ root, view, world, scene, returnFocus }) {
     const fam = c.fam, others = fam.alive - (c.alive ? 1 : 0);
     setText(el.binomial, binomial(fam));
     setText(el.who, `Generation ${c.generation}, ${c.alive ? '' : 'died at '}${ageText(c.age)} old`);
+    const tier = rarityOf(c.g.traits);
+    el.rarity.hidden = tier === 'common';
+    if (tier !== 'common') {
+      const tierClass = `tier tier-${tier}`;
+      if (el.tier.className !== tierClass) el.tier.className = tierClass;
+      setText(el.tier, TIER_NAMES[tier]);
+      setText(el.traits, c.g.traits.map((id) => traitById(id).name).join(', '));
+    }
+    el.news.hidden = !news;
+    setText(el.news, news);
     setText(el.desc, describe(c.g));
     setText(el.change, c.note ?? (fam.mine ? 'First of its family. You designed it.' : `First of its family, designed by ${fam.by}.`));
     const living = others === 0
@@ -66,6 +78,7 @@ export function createCard({ root, view, world, scene, returnFocus }) {
   function open(c, moveFocus = false) {
     view.selected = c;
     view.following = true;
+    news = onOpen(c);
     root.inert = false;
     root.classList.add('is-open');
     pool.classList.add('card-open');

@@ -1,22 +1,42 @@
 import { reduceMotion } from '../util.js';
+import { TIER_NAMES } from '../sim/traits.js';
+import { el } from './dom.js';
 
-const PRIORITY = { birth: 0, death: 1, release: 2, extinct: 3 };
+// Higher wins the event chip. Births use their trait's tier when they gained one.
+const PRIORITY = { birth: 0, death: 1, release: 2, pearl: 3, extinct: 3, uncommon: 4, rare: 7, treat: 8, away: 8, mythic: 9 };
 const SHOW_FOR = 4.5; // seconds each event stays before the next one replaces it
+const WATCHABLE = new Set(['uncommon', 'rare', 'mythic', 'pearl']);
+
+// An event's text: strings, { i } for italic names and { tier } for a rarity badge.
+function part(p) {
+  if (typeof p === 'string') return p;
+  return p.i ? el('i', '', p.i) : el('span', `tier tier-${p.tier}`, TIER_NAMES[p.tier]);
+}
 
 /** Live population line in the side panel and the latest-event chip over the pool. */
-export function createHud({ stats, event, world, view }) {
-  let pending = null, pendingPriority = -1, eventClock = 0, statsClock = 0;
+export function createHud({ stats, event, world, view, onWatch }) {
+  let pending = null, pendingPriority = -1, shownPriority = -1, eventClock = 0, statsClock = 0;
 
-  // Keep the most interesting event since the last one shown; your own family always wins.
+  // Keep the most interesting event since the last one shown. Your own family, your actions
+  // and rare births show straight away, unless something more important is on screen.
   function onEvent(e) {
-    let priority = PRIORITY[e.kind];
+    const kind = e.tier ?? e.kind;
+    let priority = PRIORITY[kind];
     if (view.selected && e.fam === view.selected.fam) priority += 2;
-    if (e.fam.mine) { priority += 4; eventClock = 0; }
-    if (priority >= pendingPriority) { pending = e.parts; pendingPriority = priority; }
+    if (e.fam?.mine) priority += 4;
+    if ((e.fam?.mine || priority >= PRIORITY.rare) && priority >= shownPriority) eventClock = 0;
+    if (priority >= pendingPriority) { pending = e; pendingPriority = priority; }
   }
 
-  function showEvent(parts) {
-    event.replaceChildren(...parts.map((p) => (typeof p === 'string' ? p : Object.assign(document.createElement('i'), { textContent: p.i }))));
+  function showEvent(e) {
+    const nodes = e.parts.map(part);
+    if (e.creature && WATCHABLE.has(e.tier ?? e.kind)) {
+      const watch = el('button', 'link', 'Watch');
+      watch.type = 'button';
+      watch.addEventListener('click', () => onWatch(e.creature));
+      nodes.push(' ', watch);
+    }
+    event.replaceChildren(...nodes);
     event.hidden = false;
     if (!reduceMotion.matches) {
       event.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -27,6 +47,7 @@ export function createHud({ stats, event, world, view }) {
     eventClock -= dt;
     if (eventClock <= 0 && pending) {
       showEvent(pending);
+      shownPriority = pendingPriority;
       pending = null;
       pendingPriority = -1;
       eventClock = SHOW_FOR;

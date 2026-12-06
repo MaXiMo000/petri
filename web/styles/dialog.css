@@ -1,0 +1,72 @@
+/* Shared by every dialog: the designer, today's treats and the field guide. */
+
+.modal {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--sand);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(4, 16, 16, .45);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(14px) scale(.985);
+  transition: opacity .22s ease, transform .4s var(--ease-out), overlay .4s allow-discrete, display .4s allow-discrete;
+}
+.modal[open] { opacity: 1; transform: none; }
+@starting-style { .modal[open] { opacity: 0; transform: translateY(14px) scale(.985); } }
+.modal::backdrop {
+  background: rgba(9, 24, 24, 0);
+  transition: background-color .3s ease, overlay .3s allow-discrete, display .3s allow-discrete;
+}
+.modal[open]::backdrop { background: rgba(9, 24, 24, .62); }
+@starting-style { .modal[open]::backdrop { background: rgba(9, 24, 24, 0); } }
+.modal :focus-visible { outline-color: var(--ink); }
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--line-on-sand);
+}
+.modal-head h2 { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; }
+
+.icon-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  transition: background-color .16s ease, transform .14s var(--ease-out);
+}
+.icon-btn:active { transform: scale(.92); }
+@media (hover: hover) { .icon-btn:hover { background: rgba(29, 50, 50, .08); } }
+
+/* Sheets: small dialogs that rise from the bottom edge on phones. */
+.sheet { width: min(480px, calc(100vw - 48px)); max-height: min(760px, calc(100dvh - 48px)); }
+.sheet-wide { width: min(760px, calc(100vw - 48px)); }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-6) var(--space-6); }
+.sheet-intro { max-width: 36em; color: var(--ink-muted); font-size: var(--text-sm); text-wrap: pretty; }
+
+@media (max-width: 560px) {
+  .sheet, .sheet-wide {
+    width: 100%;
+    max-height: min(88dvh, calc(100dvh - var(--safe-t) - 24px));
+    margin: auto 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    transform: translateY(48px);
+  }
+  @starting-style { .sheet[open] { opacity: 0; transform: translateY(48px); } }
+  .modal-head { padding-left: max(var(--space-5), calc(var(--safe-l) + var(--space-3))); padding-right: max(var(--space-2), var(--safe-r)); }
+  .sheet-body {
+    padding: var(--space-4) max(var(--space-5), calc(var(--safe-r) + var(--space-3))) calc(var(--safe-b) + var(--space-6)) max(var(--space-5), calc(var(--safe-l) + var(--space-3)));
+  }
+}

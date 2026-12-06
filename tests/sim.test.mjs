@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 // The shared util module reads media queries when it loads; Node has none.
 globalThis.matchMedia ??= () => ({ matches: false });
 
-const { LIMITS, sanitizeGenome, randomGenome, mutate } = await import('../web/src/sim/genome.js');
+const { LIMITS, sanitizeGenome, randomGenome, mutate, describe, JELLY } = await import('../web/src/sim/genome.js');
+const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
 const { cleanName, epithet } = await import('../web/src/sim/names.js');
 const { createWorld } = await import('../web/src/sim/world.js');
 
@@ -13,10 +14,36 @@ const assertWithinLimits = (g) => {
 };
 
 test('sanitizeGenome clamps any input into the gene limits', () => {
-  const g = sanitizeGenome({ len: 1e9, girth: 'wide', speed: -4, sight: NaN, fins: 9.7, tail: -1, eyes: 0, spots: '3', lights: null, cilia: 'yes' });
+  const g = sanitizeGenome({ form: 7, len: 1e9, girth: 'wide', speed: -4, sight: NaN, fins: 9.7, tail: -1, eyes: 0, spots: '3', cilia: 'yes', traits: ['glass', 'nope', 'glass'] });
   assertWithinLimits(g);
   assert.equal(g.spots, 3);
   assert.equal(g.cilia, false);
+  assert.deepEqual(g.traits, ['glass']);
+  assertWithinLimits(sanitizeGenome(null));
+});
+
+test('a creature has at most one skin trait, the rarest', () => {
+  assert.deepEqual(cleanTraits(['glass', 'feelers', 'starlit', 'iridescent']), ['feelers', 'starlit']);
+  assert.deepEqual(cleanTraits('glass'), []);
+  // The field guide's list keeps every skin trait you have seen.
+  assert.deepEqual(knownTraits(['starlit', 'glass', 'nope', 'glass']), ['glass', 'starlit']);
+});
+
+test('a moon pearl guarantees a new trait and rarity follows the rarest trait', () => {
+  for (let i = 0; i < 200; i++) assert.ok(inheritTraits([], 1, true).length >= 1);
+  assert.equal(rarityOf([]), 'common');
+  assert.equal(rarityOf(['feelers', 'glass']), 'rare');
+  assert.equal(rarityOf(['gilded']), 'mythic');
+});
+
+test('traits are passed down at about their keep rate', () => {
+  const kept = Array.from({ length: 4000 }, () => inheritTraits(['feelers']).includes('feelers')).filter(Boolean).length;
+  const keep = TRAITS.find((t) => t.id === 'feelers').keep;
+  assert.ok(Math.abs(kept / 4000 - keep) < 0.03, `kept ${kept / 4000}`);
+});
+
+test('jellies are described by their tentacles', () => {
+  assert.match(describe(sanitizeGenome({ ...randomGenome(), form: JELLY, fins: 2 })), /jelly with eight tentacles/);
 });
 
 test('a thousand generations of mutation stay within the limits', () => {
@@ -40,4 +67,35 @@ test('the pool runs ten simulated minutes without breaking', () => {
   for (let i = 0; i < 600 * 30; i++) world.simulate(1 / 30);
   assert.ok(world.creatures.length > 0 && world.creatures.length <= 64, `population ${world.creatures.length}`);
   for (const c of world.creatures) assert.ok(Number.isFinite(c.spine[0].x) && Number.isFinite(c.spine[0].y));
+});
+
+test('treats drop food of their own kind inside the pool', () => {
+  const world = createWorld({ onEvent() {} });
+  const before = world.food.length;
+  world.feed('pearl', 5000, 0);
+  world.feed('krill', 0, 0);
+  const added = world.food.slice(before);
+  assert.equal(added.filter((f) => f.kind === 2).length, 1);
+  assert.equal(added.filter((f) => f.kind === 1).length, 8);
+  for (const f of added) assert.ok(Math.hypot(f.x, f.y) <= 420 * 0.9 + 1e-9);
+});
+
+test('a saved pool comes back the same, damaged values are cleaned, and an unusable save starts fresh', () => {
+  const world = createWorld({ onEvent() {} });
+  world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  for (let i = 0; i < 300; i++) world.simulate(1 / 30);
+  const snap = JSON.parse(JSON.stringify(world.snapshot()));
+  const back = createWorld({ onEvent() {}, saved: snap });
+  assert.ok(back.restored);
+  assert.equal(back.creatures.length, world.creatures.length);
+  assert.equal(back.day(), world.day());
+  assert.deepEqual(back.creatures.map((c) => c.g), world.creatures.map((c) => c.g));
+  assert.ok(back.families.some((f) => f.mine && f.by === '@juno'));
+
+  const broken = { ...snap, creatures: [{ f: 0, g: { len: 'x' }, x: 1e9, y: null }, 'junk', null], families: [{ genus: '<b>', by: 42 }] };
+  const fixed = createWorld({ onEvent() {}, saved: broken });
+  assert.ok(fixed.restored);
+  assert.equal(fixed.families[0].genus.match(/^[A-Z][a-z]+$/)?.length, 1);
+  assertWithinLimits(fixed.creatures[0].g);
+  assert.ok(!createWorld({ onEvent() {}, saved: { v: 99 } }).restored);
 });

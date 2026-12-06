@@ -1,38 +1,62 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N } from '../sim/genome.js';
+import { SPINE_POINTS as N, RAY, JELLY } from '../sim/genome.js';
+import { jellyPulse } from '../sim/world.js';
 
-const FIN_AT = [[], [3], [2, 5], [2, 4, 6]];
-// Body half-width along the spine: rounded head, widest a third of the way back, tapering tail.
-const PROFILE = Array.from({ length: N }, (_, i) => {
-  const u = i / (N - 1);
-  return Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.55) * (1 - 0.5 * u);
-});
+// Where pairs of fins sit along the spine, by form and number of pairs. Jellies have none.
+const FIN_AT = [
+  [[], [3], [2, 5], [2, 4, 6]],   // fish: along the sides
+  [[], [5], [5, 7], [5, 6, 7]],   // ray: small fins behind the disc
+];
+const profile = (f) => Array.from({ length: N }, (_, i) => f(i / (N - 1)));
+// Body half-width along the spine, as a share of len * girth / 2.
+const PROFILES = [
+  // Fish: rounded head, widest a third of the way back, tapering tail.
+  profile((u) => Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.55) * (1 - 0.5 * u)),
+  // Ray: a broad disc of wings in front of a thin tail.
+  profile((u) => Math.max(1.9 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, 0.06 + (0.94 * u) / 0.6))), 0.8), 0.16 * (1 - u))),
+];
+
+export const bellRadius = (g) => g.len * (0.14 + g.girth * 0.42);
 
 /**
  * Fills c.S (spine samples with normals, forward vectors and widths) and c.O (outline points)
  * from the creature's spine and swim phase. Buffers are created once and reused every frame.
+ * A jelly's outline is its bell, centered on S[1]; its tentacles trail along the rest of the spine.
  */
 export function computeBody(c) {
   if (!c.S) {
     c.S = Array.from({ length: N }, () => ({ x: 0, y: 0, nx: 0, ny: 1, fx: 1, fy: 0, w: 0 }));
     c.O = Array.from({ length: 2 * N + 2 }, () => ({ x: 0, y: 0 }));
   }
-  const sp = c.spine, S = c.S, O = c.O, g = c.g;
+  const sp = c.spine, S = c.S, g = c.g, jelly = g.form === JELLY, ray = g.form === RAY;
+  const prof = PROFILES[ray ? 1 : 0], bell = bellRadius(g);
   for (let i = 0; i < N; i++) {
     const a = sp[i > 0 ? i - 1 : 0], b = sp[i < N - 1 ? i + 1 : N - 1];
     let fx = a.x - b.x, fy = a.y - b.y;
     const l = Math.hypot(fx, fy) || 1;
     fx /= l; fy /= l;
-    const u = i / (N - 1);
-    const wave = Math.sin(c.phase - u * 5.2) * g.len * 0.06 * (0.12 + u);
-    const s = S[i];
+    const u = i / (N - 1), s = S[i];
+    let wave, w;
+    if (jelly) {
+      wave = i < 2 ? 0 : Math.sin(c.phase * 0.8 - u * 4) * g.len * 0.05 * u;
+      w = i < 2 ? bell : bell * 0.3 * (1 - u);
+    } else {
+      // Rays glide on rippling wings instead of bending their whole body.
+      wave = Math.sin(c.phase - u * 5.2) * g.len * 0.06 * (0.12 + u) * (ray ? 0.35 : 1);
+      w = g.len * g.girth * 0.5 * prof[i] * (ray && u < 0.6 ? 1 + 0.12 * Math.sin(c.phase * 0.8 - u * 3) : 1);
+    }
     s.fx = fx; s.fy = fy; s.nx = -fy; s.ny = fx;
     s.x = sp[i].x + s.nx * wave;
     s.y = sp[i].y + s.ny * wave;
-    s.w = g.len * g.girth * 0.5 * PROFILE[i];
+    s.w = w;
   }
-  // Outline order: head tip, left side head to tail, tail tip, right side tail to head.
-  const h = S[0], t = S[N - 1];
+  if (jelly) bellOutline(c, bell);
+  else bodyOutline(c);
+}
+
+// Outline order: head tip, left side head to tail, tail tip, right side tail to head.
+function bodyOutline(c) {
+  const S = c.S, O = c.O, h = S[0], t = S[N - 1];
   O[0].x = h.x + h.fx * h.w * 0.9;
   O[0].y = h.y + h.fy * h.w * 0.9;
   for (let i = 0; i < N; i++) {
@@ -42,6 +66,17 @@ export function computeBody(c) {
   }
   O[N + 1].x = t.x - t.fx * t.w * 1.2;
   O[N + 1].y = t.y - t.fy * t.w * 1.2;
+}
+
+// The bell, starting at its front: longer and narrower while it squeezes.
+function bellOutline(c, r) {
+  const b = c.S[1], O = c.O, p = jellyPulse(c.phase);
+  const along = r * (1 + 0.1 * p), across = r * (1 - 0.14 * p);
+  for (let k = 0; k < O.length; k++) {
+    const a = (k / O.length) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+    O[k].x = b.x + b.fx * ca * along + b.nx * sa * across;
+    O[k].y = b.y + b.fy * ca * along + b.ny * sa * across;
+  }
 }
 
 // Path builders below add subpaths only; callers own beginPath, fill and stroke.
@@ -57,7 +92,8 @@ export function addOutline(ctx, c) {
 }
 
 export function addFins(ctx, c) {
-  const at = FIN_AT[c.g.fins], len = c.g.len * 0.22, width = c.g.len * 0.06;
+  if (c.g.form === JELLY) return;
+  const ray = c.g.form === RAY, at = FIN_AT[c.g.form][c.g.fins], len = c.g.len * (ray ? 0.12 : 0.22), width = c.g.len * (ray ? 0.04 : 0.06);
   for (let k = 0; k < at.length; k++) {
     const s = c.S[at[k]];
     for (let side = -1; side <= 1; side += 2) {
@@ -74,7 +110,7 @@ export function addFins(ctx, c) {
 }
 
 export function addFan(ctx, c) {
-  if (c.g.tail !== 1) return;
+  if (c.g.tail !== 1 || c.g.form === JELLY) return;
   const t = c.S[N - 1], sway = Math.sin(c.phase - 5.2) * 0.4, cs = Math.cos(sway), sn = Math.sin(sway);
   const dx = -t.fx * cs + t.fy * sn, dy = -t.fx * sn - t.fy * cs, nx = -dy, ny = dx;
   const len = c.g.len * 0.26, spread = c.g.len * 0.15, w = t.w * 0.6;
@@ -97,7 +133,35 @@ export function addWhip(ctx, c) {
   }
 }
 
+// A jelly's tentacles hang from under the back of its bell and sway as it drifts.
+export function addTentacles(ctx, c) {
+  const S = c.S, r = bellRadius(c.g), n = 4 + 2 * c.g.fins;
+  for (let j = 0; j < n; j++) {
+    const side = (j / (n - 1)) * 2 - 1;
+    let px = S[1].x + S[1].nx * side * r * 0.7, py = S[1].y + S[1].ny * side * r * 0.7;
+    ctx.moveTo(px, py);
+    for (let i = 2; i < N; i++) {
+      const s = S[i], u = i / (N - 1);
+      const off = side * r * 0.7 * (1 - u * 0.55) + Math.sin(c.phase * 0.9 - u * 5 + j * 1.7) * r * 0.2 * u;
+      const x = s.x + s.nx * off, y = s.y + s.ny * off;
+      ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+      px = x; py = y;
+    }
+    ctx.lineTo(px, py);
+  }
+}
+
 export function addFrills(ctx, c, len) {
+  if (c.g.form === JELLY) {
+    // A fringe all around the rim of the bell.
+    const b = c.S[1];
+    c.O.forEach((o, k) => {
+      const dx = o.x - b.x, dy = o.y - b.y, l = Math.hypot(dx, dy) || 1, reach = len * (1 + 0.35 * Math.sin(c.phase * 2.2 + k));
+      ctx.moveTo(o.x, o.y);
+      ctx.lineTo(o.x + (dx / l) * reach, o.y + (dy / l) * reach);
+    });
+    return;
+  }
   for (let i = 1; i < N - 1; i++) {
     const s = c.S[i], bend = 0.55 + Math.sin(c.phase * 2.2 + i * 0.9) * 0.45, cs = Math.cos(bend), sn = Math.sin(bend);
     for (let side = -1; side <= 1; side += 2) {
@@ -108,38 +172,145 @@ export function addFrills(ctx, c, len) {
   }
 }
 
-export function addStripe(ctx, c) {
+// The line down the back, or a jelly's four rounded markings seen through its bell.
+export function addMarkings(ctx, c) {
+  if (c.g.form === JELLY) {
+    const b = c.S[1], r = bellRadius(c.g), a0 = Math.atan2(b.fy, b.fx);
+    for (let k = 0; k < 4; k++) {
+      const a = a0 + Math.PI / 4 + (k * Math.PI) / 2, x = b.x + Math.cos(a) * r * 0.36, y = b.y + Math.sin(a) * r * 0.36;
+      ctx.moveTo(x + Math.cos(a) * r * 0.2, y + Math.sin(a) * r * 0.2);
+      ctx.ellipse(x, y, r * 0.2, r * 0.12, a, 0, TAU);
+    }
+    return;
+  }
   ctx.moveTo(c.S[1].x, c.S[1].y);
   for (let i = 2; i < N - 1; i++) ctx.lineTo(c.S[i].x, c.S[i].y);
 }
 
+// Two long feelers curving forward from the head.
+export function addFeelers(ctx, c) {
+  const h = c.S[0], t = c.O[0], len = c.g.len * 0.5;
+  const spread = (c.g.form === JELLY ? bellRadius(c.g) : h.w) * 0.35;
+  for (let side = -1; side <= 1; side += 2) {
+    const sway = Math.sin(c.phase * 0.7 + side) * 0.25;
+    const x0 = t.x + h.nx * side * spread - h.fx * spread, y0 = t.y + h.ny * side * spread - h.fy * spread;
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(
+      x0 + (h.fx * 0.9 + h.nx * side * 0.1) * len * 0.6, y0 + (h.fy * 0.9 + h.ny * side * 0.1) * len * 0.6,
+      x0 + (h.fx * 0.75 + h.nx * side * (0.6 + sway)) * len, y0 + (h.fy * 0.75 + h.ny * side * (0.6 + sway)) * len,
+    );
+  }
+}
+
+// Bands straight across the body. Callers clip them to the outline.
+export function addBands(ctx, c) {
+  const S = c.S;
+  if (c.g.form === JELLY) {
+    const b = S[1], r = bellRadius(c.g);
+    for (let k = -1; k <= 1; k++) {
+      const x = b.x + b.fx * k * r * 0.5, y = b.y + b.fy * k * r * 0.5;
+      ctx.moveTo(x + b.nx * r * 1.3, y + b.ny * r * 1.3);
+      ctx.lineTo(x - b.nx * r * 1.3, y - b.ny * r * 1.3);
+    }
+    return;
+  }
+  for (const i of c.g.form === RAY ? [1, 3, 5] : [2, 4, 6]) {
+    const s = S[i], w = s.w * 1.3;
+    ctx.moveTo(s.x + s.nx * w, s.y + s.ny * w);
+    ctx.lineTo(s.x - s.nx * w, s.y - s.ny * w);
+  }
+}
+
+// The skeleton seen through a glass body: backbone and ribs, or a jelly's radial canals.
+export function addBones(ctx, c) {
+  const S = c.S;
+  if (c.g.form === JELLY) {
+    const b = S[1], r = bellRadius(c.g), a0 = Math.atan2(b.fy, b.fx);
+    for (let k = 0; k < 8; k++) {
+      const a = a0 + (k * TAU) / 8, ca = Math.cos(a), sa = Math.sin(a);
+      ctx.moveTo(b.x + ca * r * 0.25, b.y + sa * r * 0.25);
+      ctx.lineTo(b.x + ca * r * 0.88, b.y + sa * r * 0.88);
+    }
+    return;
+  }
+  ctx.moveTo(S[0].x, S[0].y);
+  for (let i = 1; i < N - 1; i++) ctx.lineTo(S[i].x, S[i].y);
+  for (let i = 2; i < N - 2; i++) {
+    const s = S[i], w = s.w * 0.65;
+    ctx.moveTo(s.x + s.nx * w - s.fx * w * 0.35, s.y + s.ny * w - s.fy * w * 0.35);
+    ctx.lineTo(s.x, s.y);
+    ctx.lineTo(s.x - s.nx * w - s.fx * w * 0.35, s.y - s.ny * w - s.fy * w * 0.35);
+  }
+}
+
 const P = { x: 0, y: 0, r: 0 };
 
-function spotAt(c, k) {
-  const s = c.S[2 + ((k * 5) % (N - 4))], side = (k % 2 ? 1 : -1) * 0.4;
+function spotAt(c, k, count) {
+  const g = c.g;
+  if (g.form === JELLY) {
+    // Spread around the bell starting from the side, clear of the eyes at the front.
+    const b = c.S[1], r = bellRadius(g), a = Math.atan2(b.fy, b.fx) + Math.PI * 0.6 + (k * TAU) / count;
+    P.x = b.x + Math.cos(a) * r * 0.66;
+    P.y = b.y + Math.sin(a) * r * 0.66;
+    P.r = r * 0.11;
+    return P;
+  }
+  const ray = g.form === RAY;
+  const s = ray ? c.S[1 + ((k * 3) % 5)] : c.S[2 + ((k * 5) % (N - 4))], side = (k % 2 ? 1 : -1) * (ray ? 0.55 : 0.4);
   P.x = s.x + s.nx * s.w * side;
   P.y = s.y + s.ny * s.w * side;
-  P.r = s.w * 0.2;
+  P.r = s.w * (ray ? 0.12 : 0.2);
   return P;
 }
 
 function eyeAt(c, k) {
   const e = c.g.eyes, s = c.S[1];
   const off = e === 1 ? 0 : e === 2 ? (k ? 0.45 : -0.45) : (k - 1) * 0.55;
+  if (c.g.form === JELLY) {
+    const r = bellRadius(c.g);
+    P.x = s.x + s.nx * r * off * 0.7 + s.fx * r * 0.55;
+    P.y = s.y + s.ny * r * off * 0.7 + s.fy * r * 0.55;
+    P.r = Math.max(1.2, r * 0.12);
+    return P;
+  }
   const forward = e === 3 && k === 1 ? s.w * 0.4 : 0;
   P.x = s.x + s.nx * s.w * off + s.fx * forward;
   P.y = s.y + s.ny * s.w * off + s.fy * forward;
-  P.r = Math.max(1.3, s.w * 0.16);
+  P.r = Math.max(1.3, Math.min(s.w, c.g.len * c.g.girth * 0.5) * 0.16);
+  return P;
+}
+
+// Stars are fixed to the body so they ride along as it swims.
+function starAt(c, k) {
+  const g = c.g, spin = (k * 0.618034) % 1;
+  if (g.form === JELLY) {
+    const b = c.S[1], r = bellRadius(g), a = spin * TAU, d = r * (0.25 + 0.65 * ((k * 0.381966) % 1));
+    P.x = b.x + Math.cos(a) * d;
+    P.y = b.y + Math.sin(a) * d;
+    P.r = r * 0.07;
+    return P;
+  }
+  const s = c.S[1 + ((k * 7) % (N - 3))], side = spin * 1.4 - 0.7;
+  P.x = s.x + s.nx * s.w * side;
+  P.y = s.y + s.ny * s.w * side;
+  P.r = Math.min(s.w, g.len * g.girth * 0.5) * 0.11;
   return P;
 }
 
 function addDots(ctx, c, count, at, scale) {
   for (let k = 0; k < count; k++) {
-    const p = at(c, k), r = p.r * scale;
+    const p = at(c, k, count), r = p.r * scale;
     ctx.moveTo(p.x + r, p.y);
     ctx.arc(p.x, p.y, r, 0, TAU);
   }
 }
 
-export const addSpots = (ctx, c) => addDots(ctx, c, c.g.spots, spotAt, 1);
+export const addSpots = (ctx, c, count, scale = 1) => addDots(ctx, c, count, spotAt, scale);
 export const addEyes = (ctx, c, scale = 1) => addDots(ctx, c, c.g.eyes, eyeAt, scale);
+export const addStars = (ctx, c, from, to) => {
+  for (let k = from; k < to; k++) {
+    const p = starAt(c, k);
+    ctx.moveTo(p.x + p.r, p.y);
+    ctx.arc(p.x, p.y, p.r, 0, TAU);
+  }
+};
