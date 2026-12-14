@@ -5,8 +5,7 @@ export const SPINE_POINTS = 10;
 const COLOR_COUNT = 7;
 
 // Body forms. Jellies and squid have no tail; for them `fins` sets tentacles or the size of the mantle fins.
-const FISH = 0;
-export const RAY = 1, JELLY = 2, EEL = 3, SQUID = 4;
+export const FISH = 0, RAY = 1, JELLY = 2, EEL = 3, SQUID = 4;
 const NOUNS = ['fish', 'ray', 'jelly', 'eel', 'squid'];
 export const hasTail = (g) => g.form !== JELLY && g.form !== SQUID;
 

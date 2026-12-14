@@ -6,9 +6,9 @@ import { el } from './dom.js';
 
 // Higher wins the event chip. Births use their trait's tier when they gained one. Notices are
 // answers to something you did (a treat or release that did not go through) and always show.
-const PRIORITY = { birth: 0, death: 1, dawn: 1, calm: 1, hunt: 2, night: 5, weather: 6, release: 2, drop: 2, pearl: 3, extinct: 3, uncommon: 4, hybrid: 6, rare: 7, treat: 8, away: 8, mythic: 9, notice: 10 };
+const PRIORITY = { birth: 0, death: 1, dawn: 1, calm: 1, hunt: 2, night: 5, weather: 6, release: 2, return: 3, drop: 2, pearl: 3, extinct: 3, uncommon: 4, hybrid: 6, rare: 7, treat: 8, away: 8, mythic: 9, notice: 10 };
 const SHOW_FOR = 4.5; // seconds each event stays before the next one replaces it
-const WATCHABLE = new Set(['uncommon', 'rare', 'mythic', 'pearl', 'release', 'hybrid']);
+const WATCHABLE = new Set(['uncommon', 'rare', 'mythic', 'pearl', 'release', 'return', 'hybrid']);
 
 // An event's text: strings, { i } for italic names and { tier } for a rarity badge.
 function part(p) {

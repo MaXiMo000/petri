@@ -7,6 +7,7 @@ import { createLimiter } from './limiter.js';
 const BODY_LIMIT = 8 * 1024;
 const RECORDS_FOR = 5000; // ms a records board is reused before it is worked out again
 const API_PER_MINUTE = 300; // requests to /api/ from one address, stream connections included
+const POOL_FULL = 'The pool is full right now. Try again in a minute.';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -40,6 +41,8 @@ async function readJson(req) {
   throw new HttpError(400, 'That request could not be read.');
 }
 
+const released = (c) => ({ family: c.fam.id, creature: c.id, genus: c.fam.genus, species: c.fam.species, hue: c.fam.base.hue });
+
 function visitor(req) {
   const hash = hashKey(req.headers['x-petri-key']);
   if (!hash) throw new HttpError(400, 'Your browser did not send its visitor key. Reload the page and try again.');
@@ -47,7 +50,7 @@ function visitor(req) {
 }
 
 /** The JSON API next to the live stream. Returns false for paths it does not own. */
-export function createApi({ world, records, visitors, stream }) {
+export function createApi({ world, records, history, visitors, stream }) {
   let board = null, boardAt = 0;
   const allowed = createLimiter({ limit: API_PER_MINUTE, windowMs: 60_000 });
 
@@ -72,9 +75,23 @@ export function createApi({ world, records, visitors, stream }) {
       if (taken) throw new HttpError(409, taken);
       const genus = isGenus(body.genus) ? body.genus : randomGenus();
       const c = world.release(body.genome, `@${handle}`, genus, epithet(handle));
-      if (!c) throw new HttpError(503, 'The pool is full right now. Try again in a minute.');
+      if (!c) throw new HttpError(503, POOL_FULL);
       visitors.noteRelease(hash, ip);
-      send(res, 200, { family: c.fam.id, creature: c.id, genus: c.fam.genus, species: c.fam.species, hue: c.g.hue });
+      send(res, 200, released(c));
+    },
+
+    // Brings back one of the visitor's own families that died out. It counts as a release.
+    'POST /api/return': async (req, res, { ip }) => {
+      const hash = visitor(req), body = await readJson(req);
+      const rec = records.returnable(body.family);
+      if (!rec) throw new HttpError(409, 'That family cannot come back.');
+      if (![rec.by, rec.partner].some((by) => by && visitors.owns(hash, by.slice(1)))) throw new HttpError(403, 'Only its designer can bring a family back.');
+      const limited = visitors.checkRelease(hash, ip);
+      if (limited) throw new HttpError(429, limited);
+      const c = world.bringBack(rec);
+      if (!c) throw new HttpError(503, POOL_FULL);
+      visitors.noteRelease(hash, ip);
+      send(res, 200, released(c));
     },
 
     'POST /api/feed': async (req, res, { ip }) => {
@@ -97,6 +114,8 @@ export function createApi({ world, records, visitors, stream }) {
       }
       send(res, 200, board);
     },
+
+    'GET /api/history': (req, res) => send(res, 200, history.view()),
 
     'GET /api/families': (req, res, { url }) => {
       const ids = (url.searchParams.get('ids') ?? '').split(',').slice(0, 24).map(Number).filter((n) => Number.isInteger(n) && n > 0);

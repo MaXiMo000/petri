@@ -47,9 +47,10 @@ function rareRow(x) {
 
 /**
  * Pool records: the biggest families now, the longest lines ever, the top designers and the
- * latest rare births. Designers and lines open a designer's page; living families can be watched.
+ * latest rare births. onBoard(data) also gets each fetched board. refresh() fetches it without
+ * opening. Designers and lines open a designer's page; living families can be watched.
  */
-export function createRecords({ dialog, openButton, call, onProfile, onWatchFamily }) {
+export function createRecords({ dialog, openButton, call, onProfile, onWatchFamily, onBoard, onOpen }) {
   createSheet(dialog);
   const lists = Object.fromEntries([...dialog.querySelectorAll('[data-list]')].map((l) => [l.dataset.list, l]));
   const intro = dialog.querySelector('.records-intro');
@@ -61,12 +62,13 @@ export function createRecords({ dialog, openButton, call, onProfile, onWatchFami
     rare: rareRow,
   };
 
-  async function load() {
+  async function refresh() {
     const res = await call('/api/records');
     if (!res.ok) {
       intro.textContent = res.error;
       return;
     }
+    onBoard(res.data);
     intro.textContent = `World day ${res.data.day}. Everyone shares this pool. These are its biggest families and longest lines so far.`;
     for (const [key, list] of Object.entries(lists)) {
       const items = res.data[key];
@@ -74,8 +76,12 @@ export function createRecords({ dialog, openButton, call, onProfile, onWatchFami
     }
   }
 
-  openButton.addEventListener('click', () => {
+  function open() {
     dialog.showModal();
-    load();
-  });
+    refresh();
+    onOpen();
+  }
+  openButton.addEventListener('click', open);
+
+  return { open, refresh };
 }

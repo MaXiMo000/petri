@@ -11,6 +11,8 @@ import { createFamilies } from './ui/families.js';
 import { createTreats } from './ui/treats.js';
 import { createGuide } from './ui/guide.js';
 import { createRecords } from './ui/records.js';
+import { createChallenge } from './ui/challenge.js';
+import { createHistoryChart } from './ui/history-chart.js';
 import { createProfile } from './ui/profile.js';
 import { createKeySheet } from './ui/key.js';
 import { createPoolGestures } from './ui/pool-gestures.js';
@@ -25,6 +27,7 @@ const STATUS = {
   reconnecting: 'Lost the connection to the pool. Reconnecting…',
   offline: 'The pool cannot be reached right now. Trying again soon.',
 };
+const BOARD_EVERY = 300_000; // ms between checks on who leads the weekly challenge
 const OWN_DROP = 10_000; // ms during which a broadcast drop near your own click is taken to be yours
 
 // Shared selection state: which creature is being watched and whether the camera follows it.
@@ -47,7 +50,7 @@ function onPoolEvent(e) {
     if (myDrops.some((d) => now - d.t < OWN_DROP && Math.hypot(d.x - x, d.y - y) < 3)) return;
     splash(x, y, 0.9);
   }
-  if (e.kind === 'release' && e.creature) splash(e.creature.spine[0].x, e.creature.spine[0].y, 1);
+  if ((e.kind === 'release' || e.kind === 'return') && e.creature) splash(e.creature.spine[0].x, e.creature.spine[0].y, 1);
   hud.onEvent(e);
 }
 
@@ -75,12 +78,20 @@ scene = createScene({ world, view, container: pool, canvas, waterCanvas: $('pool
 sound = createSound({ world, button: $('sound'), state: $('sound-state') });
 const gestures = createPoolGestures({ canvas, scene });
 const keySheet = createKeySheet({ dialog: $('key'), connection, mine });
-const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily, ownName, onKey: () => keySheet.open() });
+const profile = createProfile({ dialog: $('profile'), call, onWatchFamily: watchFamily, ownName, onKey: () => keySheet.open(), onReturn: bringBack });
 const guide = createGuide({
   dialog: $('guide'), openButton: $('guide-open'), count: $('guide-count'),
   loadFirsts: async () => { const res = await call('/api/records'); return res.ok ? res.data.firsts : null; },
 });
-createRecords({ dialog: $('records'), openButton: $('records-open'), call, onProfile: (by) => profile.open(by), onWatchFamily: watchFamily });
+const challenge = createChallenge({ button: $('challenge-open'), section: $('challenge'), onProfile: (by) => profile.open(by) });
+const historyChart = createHistoryChart({ root: $('history'), call, isMine: (id) => mine.has(id) });
+const records = createRecords({
+  dialog: $('records'), openButton: $('records-open'), call, onProfile: (by) => profile.open(by), onWatchFamily: watchFamily,
+  onBoard: (board) => challenge.show(board.challenge), onOpen: () => historyChart.load(),
+});
+$('challenge-open').addEventListener('click', () => records.open());
+records.refresh();
+setInterval(() => { if (!document.hidden) records.refresh(); }, BOARD_EVERY);
 const card = createCard({
   root: $('card'), view, world, scene, returnFocus: pickButton,
   async loadFamily(id) {
@@ -97,6 +108,7 @@ const card = createCard({
 families = createFamilies({
   root: $('mine'), list: $('mine-list'), mine, pool: world, call, onWatch: watch,
   onAway: (parts) => hud.onEvent({ kind: 'away', parts }),
+  onReturn: bringBack,
 });
 const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), call, onChoose: startDrop });
 const designer = createDesigner({
@@ -105,14 +117,28 @@ const designer = createDesigner({
   async onRelease(genome, handle, genus) {
     const res = await call('/api/release', { genome, handle, genus });
     if (res.ok) {
-      mine.add({ id: res.data.family, genus: res.data.genus, species: res.data.species, hue: res.data.hue });
-      world.claim(res.data.family);
-      pendingWatch = res.data.creature;
+      claim(res.data);
       showMyPage();
     }
     return res;
   },
 });
+
+// Marks a family this browser just released or brought back as its own, and watches it arrive.
+function claim({ family, creature, genus, species, hue }) {
+  mine.add({ id: family, genus, species, hue });
+  world.claim(family);
+  pendingWatch = creature;
+}
+
+async function bringBack(id) {
+  const res = await call('/api/return', { family: id });
+  if (res.ok) {
+    claim(res.data);
+    families.refresh(false);
+  }
+  return res;
+}
 
 // On phones the pool sits above the panel, so bring it into view before showing something in it.
 function showPool() {

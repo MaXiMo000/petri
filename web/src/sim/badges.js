@@ -18,6 +18,7 @@ export const BADGES = [
   { id: 'mythic', name: 'Bred a mythic trait', earned: (recs) => bred(recs, 'mythic') },
   { id: 'hybrid', name: 'Had a hybrid', earned: (recs) => recs.some(isHybrid) },
   { id: 'hunter', name: '100 catches', earned: (recs) => recs.reduce((n, r) => n + r.catches, 0) >= 100 },
+  { id: 'weekly', name: 'Won a weekly challenge', earned: (recs) => recs.some((r) => r.won) },
   { id: 'many', name: '5 families', earned: (recs) => recs.length >= 5 },
 ];
 

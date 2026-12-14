@@ -77,6 +77,8 @@ export function createVisitors(saved) {
     return null;
   }
 
+  const owns = (hash, handle) => owners.get(handle) === hash;
+
   function checkRelease(hash, ip, now = Date.now()) {
     roll();
     const wait = RELEASE_GAP - (now - (lastRelease.get(hash) ?? 0));
@@ -94,5 +96,5 @@ export function createVisitors(saved) {
 
   const toJSON = () => ({ day, owners: [...owners], treats: [...treats], releases: [...releases] });
 
-  return { treatsLeft, useTreat, claim, checkRelease, noteRelease, handleOf: (hash) => latest.get(hash) ?? null, toJSON };
+  return { treatsLeft, useTreat, claim, owns, checkRelease, noteRelease, handleOf: (hash) => latest.get(hash) ?? null, toJSON };
 }

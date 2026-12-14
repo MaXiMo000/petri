@@ -4,15 +4,16 @@ import { BADGES } from '../sim/badges.js';
 import { cleanName } from '../sim/names.js';
 import { createSheet } from './sheet.js';
 import { el } from './dom.js';
-import { familyRow, familyStatus } from './family-row.js';
+import { familyRow, familyStatus, addReturn } from './family-row.js';
 import { shareLink } from './share.js';
 
 /**
  * A designer's public page: when they started, their totals, the badges their families earned,
  * the rare traits they bred and every family they released. Living families can be watched from here.
- * ownName() is the name this browser designs under; its own page offers onKey.
+ * ownName() is the name this browser designs under; its own page offers onKey
+ * and, for families that died out, onReturn(id).
  */
-export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
+export function createProfile({ dialog, call, onWatchFamily, ownName, onKey, onReturn }) {
   createSheet(dialog);
   const title = dialog.querySelector('#profile-title'), summary = dialog.querySelector('.profile-summary');
   const traits = dialog.querySelector('.profile-traits'), badges = dialog.querySelector('.profile-badges'), list = dialog.querySelector('.profile-list');
@@ -51,6 +52,7 @@ export function createProfile({ dialog, call, onWatchFamily, ownName, onKey }) {
     list.replaceChildren(...d.families.map((r) => {
       const row = familyRow(r, r.alive > 0 ? () => onWatchFamily(r.id) : null);
       row.meta.textContent = familyStatus(r);
+      if (r.canReturn && handle === ownName()) addReturn(row.li, r.id, onReturn);
       return row.li;
     }));
   }

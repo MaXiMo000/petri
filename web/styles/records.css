@@ -5,6 +5,29 @@
 .rec-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .rec-empty { padding: var(--space-3) 0; color: var(--ink-muted); font-size: var(--text-sm); text-wrap: pretty; }
 
+/* The weekly challenge: a row in the side panel, and the week's leaders above the records. */
+.challenge-open { flex: none; }
+.challenge-open .fam-name { font-style: normal; white-space: normal; }
+.challenge, .history { margin-top: var(--space-5); }
+.challenge .rec-title, .history .rec-title { margin-bottom: var(--space-1); font-size: var(--text-md); }
+.challenge .rec-list { margin-top: var(--space-3); }
+.challenge-past { margin-top: var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); text-wrap: pretty; }
+
+/* Rise and fall: quiet bands parted by the sand, with the chosen family in solid ink. */
+.history-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-height: 2.8em; margin-top: var(--space-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.history-readout i { font-weight: 600; }
+.history-plot { height: 190px; border-radius: var(--radius-sm); touch-action: pan-y; cursor: crosshair; }
+.history-plot svg { display: block; }
+.history-band { fill: #B9B08F; stroke: var(--sand); stroke-width: 1; stroke-linejoin: round; }
+.history-band.is-chosen { fill: #23655C; }
+.history-grid { stroke: var(--line-on-sand); }
+.history-cursor { stroke: var(--ink); stroke-width: 1; pointer-events: none; }
+.history-tick { fill: var(--ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.history-more { margin-top: var(--space-2); font-size: var(--text-sm); }
+.history-more summary { width: fit-content; font-weight: 600; cursor: pointer; }
+.history-list { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--ink-muted); }
+.history-list i { color: var(--ink); }
+
 /* Family and designer rows take the sand colors inside a sheet. */
 .modal .fam { border-color: rgba(29, 50, 50, .1); background: var(--sand-light); color: var(--ink); }
 .modal .fam-meta { color: var(--ink-muted); }
@@ -24,6 +47,8 @@
   font-weight: 700;
 }
 .fam .tier { flex: none; }
+.modal .fam-return { color: var(--ink); }
+.modal .fam-note { color: var(--error); }
 
 .profile-traits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
 .profile-traits-label { margin-right: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); }

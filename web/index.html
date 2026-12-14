@@ -46,6 +46,9 @@
       </div>
       <ul class="mine-list" id="mine-list"></ul>
     </section>
+    <button class="fam challenge-open" id="challenge-open" type="button" hidden>
+      <span class="fam-text"><span class="fam-meta">This week's challenge</span><span class="fam-name challenge-title"></span><span class="fam-meta challenge-lead"></span></span>
+    </button>
     <div class="panel-foot">
       <p class="stats" id="stats"></p>
       <div class="panel-buttons">
@@ -322,6 +325,19 @@
   </header>
   <div class="sheet-body">
     <p class="sheet-intro records-intro">Everyone shares this pool. These are its biggest families and longest lines so far.</p>
+    <section class="challenge" id="challenge" aria-labelledby="challenge-name" hidden>
+      <h3 class="rec-title challenge-name" id="challenge-name"></h3>
+      <p class="sheet-intro challenge-rules"></p>
+      <ol class="rec-list"></ol>
+      <p class="challenge-past" hidden></p>
+    </section>
+    <section class="history" id="history" aria-labelledby="history-title" hidden>
+      <h3 class="rec-title" id="history-title">Rise and fall</h3>
+      <p class="sheet-intro history-intro"></p>
+      <p class="history-readout" aria-live="polite"></p>
+      <div class="history-plot" tabindex="0" role="group" aria-label="Families over time. Left and right arrows move through time, up and down through families."></div>
+      <details class="history-more"><summary>Show as a list</summary><ul class="history-list"></ul></details>
+    </section>
     <div class="records-grid">
       <section class="rec-section" aria-labelledby="rec-biggest">
         <h3 class="rec-title" id="rec-biggest">Biggest families now</h3>

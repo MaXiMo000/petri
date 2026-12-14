@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { startServer, clientAddress } from '../server/app.js';
 import { createLimiter } from '../server/limiter.js';
 import { createRecords } from '../server/records.js';
+import { createHistory } from '../server/history.js';
+import { hashKey } from '../server/visitors.js';
 import { randomGenome } from '../web/src/sim/genome.js';
+import { challengeOf, weekOf, weekEnd } from '../web/src/sim/challenges.js';
 import { isBlocked } from '../server/blocklist.js';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'petri-test-'));
@@ -152,4 +155,85 @@ test('a hybrid counts on both designers\' pages, and a family\'s story survives 
   assert.deepEqual(back.lookup([7])[0].story, story);
   assert.equal(back.designer('orso').count, 1);
   assert.deepEqual(back.board([]).designers.map((d) => d.by).sort(), ['@mira', '@orso']);
+});
+
+test('weeks run Monday to Monday, and every challenge comes up in turn', () => {
+  const monday = Date.UTC(2026, 11, 14);
+  assert.equal(weekOf(monday), weekOf(monday - 1) + 1);
+  assert.equal(weekOf(monday + 7 * 864e5 - 1), weekOf(monday));
+  assert.equal(weekEnd(weekOf(monday)), monday + 7 * 864e5);
+  assert.equal(new Set(Array.from({ length: 8 }, (_, i) => challengeOf(weekOf(monday) + i).title)).size, 8);
+});
+
+test('the weekly challenge ranks families released this week, and its leader wins when the week ends', () => {
+  const ch = challengeOf(weekOf(Date.now())), form = ch.form ?? 0;
+  const records = createRecords(null, () => 1), day = 5;
+  const add = (id, by, f, kind = 'release') => {
+    const fam = { id, genus: 'Halox', species: 'ti', by, base: { ...randomGenome(), form: f }, startDay: day };
+    records.onEvent({ kind, fam, parents: [] }, day);
+    return fam;
+  };
+  // Enough of everything that any week's challenge has something to count.
+  const thrive = (fam, n) => {
+    for (let g = 2; g <= n; g++) records.onEvent({ kind: 'birth', fam, creature: { generation: g }, trait: ['feelers', 'banded', 'glow', 'glass'][g - 2], tier: 'uncommon' }, day);
+    for (let k = 0; k < n; k++) records.onEvent({ kind: 'hunt', fam }, day);
+    records.observe([{ id: fam.id, alive: n }], day);
+  };
+  thrive(add(1, '@mira', form), 3);
+  thrive(add(2, '@orso', form), 5);
+  thrive(add(3, '@kai', form, 'hybrid'), 9);
+  if (ch.form !== undefined) thrive(add(4, '@juno', (form + 1) % 5), 9);
+  assert.deepEqual(records.board([]).challenge.leaders.map((r) => r.by), ['@orso', '@mira'], 'hybrids and other bodies do not enter');
+
+  const later = createRecords(JSON.parse(JSON.stringify(records.toJSON())), () => 1);
+  later.observe([], day + 1, Date.now() + 7 * 864e5);
+  const next = later.board([]).challenge;
+  assert.deepEqual([next.last.by, next.last.title, next.leaders.length], ['@orso', ch.title, 0]);
+  assert.ok(later.designer('orso').badges.includes('weekly'));
+  assert.ok(!later.designer('mira').badges.includes('weekly'));
+});
+
+test('the history keeps a sliding window, with zeros while a family was gone', () => {
+  const fam = (id, alive) => ({ id, alive, genus: 'Halox', species: 'ti', by: 'wild', base: { hue: 0.5 } });
+  const history = createHistory(null);
+  history.observe([fam(1, 4), fam(2, 1)], 10);
+  history.observe([fam(1, 9)], 11); // too soon
+  history.observe([fam(2, 2)], 12);
+  history.observe([fam(1, 3), fam(2, 3)], 14);
+  const { count, families } = history.view();
+  assert.equal(count, 3);
+  assert.deepEqual(families.map((f) => [f.id, f.from, f.alive]), [[1, 0, [4, 0, 3]], [2, 0, [1, 2, 3]]]);
+
+  const back = createHistory(JSON.parse(JSON.stringify(history.toJSON())));
+  for (let d = 16; d < 1000; d += 2) back.observe([fam(2, 5)], d);
+  const later = back.view();
+  assert.deepEqual(later.families.map((f) => [f.id, f.from, f.alive.length]), [[2, 0, later.count]], 'old families slide out');
+  back.observe([fam(7, 1)], 3);
+  assert.deepEqual(back.view().families.map((f) => f.id), [7], 'a new pool starts over');
+});
+
+test('a designer can bring a family that died out back, once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-')), mine = key(), base = randomGenome();
+  const gone = { id: 500, genus: 'Halox', species: 'mirae', by: '@mira', startDay: 2, endDay: 30, gen: 12, peak: 5, births: 20, base, last: { ...base, traits: ['glow'] } };
+  writeFileSync(join(dir, 'records.json'), JSON.stringify({ families: [gone, { ...gone, id: 501, last: null }] }));
+  writeFileSync(join(dir, 'visitors.json'), JSON.stringify({ owners: [['mira', hashKey(mine)]] }));
+  const other = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, log: quiet });
+  try {
+    const bring = (k, family) => fetch(`${other.url}/api/return`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Petri-Key': k }, body: JSON.stringify({ family }) });
+    const lookup = async () => (await (await fetch(`${other.url}/api/families?ids=500`)).json()).families[0];
+    const before = await lookup();
+    assert.equal(before.canReturn, true);
+    assert.ok(!('last' in before) && !('base' in before), 'genes stay on the server');
+    assert.equal((await bring(key(), 500)).status, 403);
+    assert.equal((await bring(mine, 501)).status, 409, 'its last genes were never kept');
+    const res = await bring(mine, 500);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).family, 500);
+    const after = await lookup();
+    assert.deepEqual([after.alive >= 1, after.endDay, after.gen >= 12, after.canReturn, after.story.at(-1).text], [true, null, true, false, 'Brought back by @mira.']);
+    assert.equal((await bring(mine, 500)).status, 409, 'only once');
+  } finally {
+    await other.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

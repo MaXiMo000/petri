@@ -26,8 +26,10 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **Designer pages**: every designer has a public page with their families, total births, longest line, badges (such as 50 generations, a rare trait bred or a hybrid) and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
 - **Share links**: any family or designer page can be shared. On phones it opens the share sheet; elsewhere the link is copied. Opening `/#f12` follows family 12 and `/#@mira` opens a designer's page.
 - **Pool records**: the biggest families right now, the longest lines ever, the top designers and the latest rare births.
+- **Weekly challenge**: a new contest every Monday, such as the longest line of eels or the biggest family of jellies. Families released that week enter automatically, and the winner earns a badge.
+- **Rise and fall**: a chart of how many of each family were alive over the last few hundred pool days. Point at a band, or use the arrow keys, to pick out a family.
 - **Field guide**: every rare trait, grouped by rarity, with its odds and who first bred it in the pool. A trait is added to your guide the first time you open the card of a creature that has it.
-- **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away.
+- **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away. A family that died out can be brought back once, from the genes of its last member.
 - **Wild families**: when the pool runs low, wild families drift in on the tide, so it never empties. The tide also brings back any body type, or hunters, that died out, so the pool stays varied.
 - **Sound**: gentle water and bubbles made in the browser, rougher in a storm and hushed at night. Off until you turn it on.
 - **Works everywhere**: phones (upright and on their side), tablets and desktops, with keyboard support, screen-reader labels and reduced-motion support.
@@ -77,7 +79,7 @@ Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` wh
 npm test
 ```
 
-The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges and restarts.
+The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back and restarts.
 
 ## Project layout
 
@@ -88,6 +90,7 @@ server/
   stream.js             The live stream: the whole pool on connect, then small updates
   api.js                Releases, treats, records, designer pages and family lookups
   records.js            Public history: designed families and their stories, firsts and rare births
+  history.js            How many of each family were alive, sampled for the chart
   visitors.js           Designer names, daily treats and release limits
   limiter.js            Requests per address per minute
   blocklist.js          Names that are not allowed
@@ -118,6 +121,7 @@ web/
       names.js          Designer handles, Latin-style creature names and hybrid names
       weather.js        Weather spells and how each changes food and energy
       scenery.js        Rocks and kelp beds: placing, checking and colliding with them
+      challenges.js     The weekly challenges, their weeks and standings
       badges.js         Designer badges and what earns each one
       world.js          The pool simulation: movement, hunting, food, births, hybrids, night, weather, saving
       wire.js           The live stream's message format, for both ends
@@ -143,6 +147,8 @@ web/
       treats.js         Today's treats
       guide.js          Field guide and the traits you have spotted
       records.js        Pool records
+      challenge.js      The weekly challenge, in the panel and the records
+      history-chart.js  The rise and fall chart
       profile.js        Designer pages
       key.js            The designer key: use your names on another device
       families.js       Your families in the side panel

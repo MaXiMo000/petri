@@ -387,7 +387,7 @@ export function createWorld({ onEvent, saved = null }) {
         if (c.age > c.life) onEvent({ kind: 'death', fam: c.fam, parts: ['A ', { i: binomial(c.fam) }, ` died at ${ageText(c.age)} old.`] });
         if (c.fam.alive === 0 && !c.fam.gone) {
           c.fam.gone = true;
-          onEvent({ kind: 'extinct', fam: c.fam, parts: ['The ', { i: binomial(c.fam) }, ` family died out after ${plural(c.fam.gen, 'generation')}.`] });
+          onEvent({ kind: 'extinct', fam: c.fam, last: c.g, parts: ['The ', { i: binomial(c.fam) }, ` family died out after ${plural(c.fam.gen, 'generation')}.`] });
           families.splice(families.indexOf(c.fam), 1);
         }
       }
@@ -413,8 +413,7 @@ export function createWorld({ onEvent, saved = null }) {
   }
 
   function driftIn(base) {
-    const p = randomPoint(R * 0.6), fam = newFamily({ startDay: day(), base });
-    const c = spawn(fam, base, null, p.x, p.y, 1, 0);
+    const fam = newFamily({ startDay: day(), base }), c = arrive(fam, base, 1);
     onEvent({ kind: 'release', fam, creature: c, parts: ['A wild ', { i: binomial(fam) }, ' drifted in on the tide.'] });
   }
 
@@ -430,14 +429,27 @@ export function createWorld({ onEvent, saved = null }) {
   function release(genome, by, genus, species) {
     if (creatures.length >= MAX_CREATURES) return null; // designs are still accepted past CAP
     const g = sanitizeGenome(genome);
-    const fam = newFamily({ by, genus, species, base: g, startDay: day() });
-    const p = randomPoint(R * 0.45);
-    const c = spawn(fam, g, null, p.x, p.y, 1, 0);
-    // A design arrives well fed, beside a patch of plankton, so its family gets a fair start.
+    const c = arrive(newFamily({ by, genus, species, base: g, startDay: day() }), g, 1);
+    onEvent({ kind: 'release', fam: c.fam, creature: c, parts: [`${by} released `, { i: binomial(c.fam) }, ' into the pool.'] });
+    return c;
+  }
+
+  // A died-out family starts again from `last`, the genes of its last member, under the same id
+  // and from the generation it had reached. Returns null when the pool is full.
+  function bringBack({ id, genus, species, by, partner, startDay, base, gen, last }) {
+    if (creatures.length >= MAX_CREATURES) return null;
+    const c = arrive(newFamily({ id, genus, species, by, partner, startDay, base: sanitizeGenome(base), gen }), sanitizeGenome(last), gen);
+    c.note = 'The last of its line, brought back.';
+    onEvent({ kind: 'return', fam: c.fam, creature: c, parts: ['The ', { i: binomial(c.fam) }, ` family is back, thanks to ${by}.`] });
+    return c;
+  }
+
+  // Newcomers arrive well fed, beside a patch of plankton, so their family gets a fair start.
+  function arrive(fam, g, generation) {
+    const p = randomPoint(R * 0.45), c = spawn(fam, g, null, p.x, p.y, generation, 0);
     c.energy = 1.5;
     c.repro = 0;
     for (let k = 0; k < 8; k++) addFood(p.x + gauss() * 30, p.y + gauss() * 30, PLAIN);
-    onEvent({ kind: 'release', fam, creature: c, parts: [`${by} released `, { i: binomial(fam) }, ' into the pool.'] });
     return c;
   }
 
@@ -540,5 +552,5 @@ export function createWorld({ onEvent, saved = null }) {
     seed();
   }
 
-  return { creatures, food, families, restored, simulate, release, feed, livingFamilies, day, time: () => time, weather: () => weather, scenery: () => scenery, snapshot };
+  return { creatures, food, families, restored, simulate, release, bringBack, feed, livingFamilies, day, time: () => time, weather: () => weather, scenery: () => scenery, snapshot };
 }

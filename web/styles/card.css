@@ -35,7 +35,6 @@
 .card-body { --card-pad: var(--space-6); padding: var(--space-4) var(--card-pad) var(--card-pad); font-size: var(--text-base); }
 .card-change, .card-family, .card-by, .card-share { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
 .card-then { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); }
-.card-then[hidden] { display: none; }
 .card-first { display: block; width: 68px; height: 52px; border-radius: var(--radius-sm); }
 .card-by .link, .card-share .link { margin-left: 0; color: var(--ink); }
 .card-share { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }

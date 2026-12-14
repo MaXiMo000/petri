@@ -58,7 +58,8 @@ export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
         newFamilies.push(encodeFamily(c.fam));
       }
     }
-    if (familyIds.size > world.families.length * 2 + 50) familyIds = new Set(world.families.map((f) => f.id));
+    // Only families still here: one that dies out and is brought back must be sent again.
+    familyIds = new Set(world.families.map((f) => f.id));
 
     const nowFood = new Set(), added = [];
     for (const f of world.food) {

@@ -6,6 +6,7 @@ import { TICK } from '../web/src/sim/wire.js';
 import { createStore } from './store.js';
 import { createVisitors } from './visitors.js';
 import { createRecords } from './records.js';
+import { createHistory } from './history.js';
 import { createStream } from './stream.js';
 import { createApi } from './api.js';
 import { createStatic } from './static.js';
@@ -50,24 +51,29 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     },
   });
   records = createRecords(store.read('records.json'), (id) => world.families.find((f) => f.id === id)?.alive ?? 0);
+  const history = createHistory(store.read('history.json'));
 
   // Replay the time the server was down, so the pool did not simply stop.
   if (world.restored && typeof saved.savedAt === 'number') {
     const away = Math.min(Math.max(0, (Date.now() - saved.savedAt) / 1000), CATCH_UP);
-    for (let t = 0; t < away; t += 0.1) world.simulate(0.1);
+    for (let t = 0; t < away; t += 0.1) {
+      world.simulate(0.1);
+      history.observe(world.families, world.day());
+    }
     log(`Restored the pool and caught up ${Math.round(away)} s.`);
   } else {
     log('Started a new pool.');
   }
 
   stream = createStream({ world });
-  const api = createApi({ world, records, visitors, stream });
+  const api = createApi({ world, records, history, visitors, stream });
   const serveStatic = createStatic(WEB_ROOT);
 
   function save() {
     try {
       store.write('pool.json', world.snapshot());
       store.write('records.json', records.toJSON());
+      store.write('history.json', history.toJSON());
       store.write('visitors.json', visitors.toJSON());
     } catch (err) {
       console.error('Saving failed:', err.message);
@@ -107,6 +113,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     setInterval(() => {
       stream.broadcast();
       records.observe(world.families, world.day());
+      history.observe(world.families, world.day());
     }, TICK * 1000),
     setInterval(save, SAVE_EVERY),
   ];

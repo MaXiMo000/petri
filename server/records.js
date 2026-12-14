@@ -1,6 +1,8 @@
 import { TRAITS, traitById } from '../web/src/sim/traits.js';
 import { WILD, cleanName } from '../web/src/sim/names.js';
 import { earnedBadges } from '../web/src/sim/badges.js';
+import { sanitizeGenome } from '../web/src/sim/genome.js';
+import { TOP_ENTRIES, challengeOf, weekOf, weekEnd, standings, scoreText } from '../web/src/sim/challenges.js';
 
 const KEEP = 4000;   // family records kept; the least notable extinct ones are dropped first
 const RARE_LOG = 24; // latest rare and mythic births kept for the records board
@@ -22,6 +24,7 @@ export function createRecords(saved, aliveOf) {
   const families = new Map();
   const firsts = {};
   let rare = [];
+  let week = weekOf(Date.now()); // the weekly challenge being counted
 
   const label = (fam) => ({ genus: fam.genus, species: fam.species, by: fam.by });
   const name = (fam) => `${fam.genus} ${fam.species}`;
@@ -35,7 +38,8 @@ export function createRecords(saved, aliveOf) {
   function onEvent(e, day) {
     const fam = e.fam, rec = fam && families.get(fam.id);
     if ((e.kind === 'release' || e.kind === 'hybrid') && fam.by !== WILD) {
-      const added = { id: fam.id, ...label(fam), partner: fam.partner ?? null, hue: fam.base.hue, startDay: fam.startDay, endDay: null, gen: 1, peak: 1, births: 0, catches: 0, traits: [], story: [] };
+      // Challenges are for released designs; hybrids do not enter (week null).
+      const added = { id: fam.id, base: fam.base, week: e.kind === 'release' ? weekOf(Date.now()) : null, won: null, last: null, returned: false, ...label(fam), partner: fam.partner ?? null, hue: fam.base.hue, startDay: fam.startDay, endDay: null, gen: 1, peak: 1, births: 0, catches: 0, traits: [], story: [] };
       families.set(fam.id, added);
       tell(added, day, e.kind === 'hybrid' ? `Born a hybrid of ${e.parents.map(name).join(' and ')}.` : `Released by ${fam.by}.`);
     }
@@ -62,14 +66,21 @@ export function createRecords(saved, aliveOf) {
     } else if (e.kind === 'hunt' && rec) {
       rec.catches++;
       if (CATCHES.has(rec.catches)) tell(rec, day, rec.catches === 1 ? 'Made its first catch.' : `Made its ${rec.catches.toLocaleString('en-US')}th catch.`);
+    } else if (e.kind === 'return' && rec) {
+      rec.endDay = null;
+      rec.last = null;
+      rec.returned = true;
+      tell(rec, day, `Brought back by ${fam.by}.`);
     } else if (e.kind === 'extinct' && rec) {
       rec.endDay = day;
+      if (!rec.returned) rec.last = e.last ?? null;
       tell(rec, day, `Died out after ${rec.gen} generation${rec.gen === 1 ? '' : 's'}.`);
     }
   }
 
   // Called with the living families and the world day now and then, to track each family's largest size.
-  function observe(living, day) {
+  function observe(living, day, now = Date.now()) {
+    if (weekOf(now) > week) settle(day, weekOf(now));
     for (const fam of living) {
       const rec = families.get(fam.id);
       if (rec && fam.alive > rec.peak) {
@@ -81,12 +92,36 @@ export function createRecords(saved, aliveOf) {
     if (families.size > KEEP) prune();
   }
 
+  // Closes the week's challenge: whoever leads has won it.
+  function settle(day, next) {
+    const [best] = standings([...families.values()], week);
+    if (best) {
+      best.won = week;
+      tell(best, day, `Won the weekly challenge, ${challengeOf(week).title.toLowerCase()}, with ${scoreText(week, best)}.`);
+    }
+    week = next;
+  }
+
+  // The week's challenge for the records board, with its leaders and the last one's winner.
+  function challenge() {
+    const all = [...families.values()], past = all.find((r) => r.won === week - 1);
+    return {
+      title: challengeOf(week).title, endsAt: weekEnd(week),
+      leaders: standings(all, week).slice(0, TOP_ENTRIES).map((r) => ({ ...view(r), score: scoreText(week, r) })),
+      last: past ? { title: challengeOf(week - 1).title, ...label(past) } : null,
+    };
+  }
+
   function prune() {
-    const gone = [...families.values()].filter((r) => r.endDay !== null).sort((a, b) => a.gen - b.gen || a.endDay - b.endDay);
+    const gone = [...families.values()].filter((r) => r.endDay !== null && r.won === null).sort((a, b) => a.gen - b.gen || a.endDay - b.endDay);
     for (const r of gone.slice(0, families.size - Math.floor(KEEP * 0.9))) families.delete(r.id);
   }
 
-  const view = (r) => ({ ...r, alive: aliveOf(r.id) });
+  // A family can be brought back once, if the genes of its last member were kept.
+  const canReturn = (r) => r.endDay !== null && r.last !== null && !r.returned;
+  const returnable = (id) => { const r = families.get(id); return r && canReturn(r) ? r : null; };
+
+  const view = ({ base, last, ...r }) => ({ ...r, alive: aliveOf(r.id), canReturn: canReturn({ ...r, last }) });
 
   function board(living) {
     const all = [...families.values()];
@@ -102,6 +137,7 @@ export function createRecords(saved, aliveOf) {
       }
     }
     return {
+      challenge: challenge(),
       longest: all.sort((a, b) => b.gen - a.gen || b.births - a.births).slice(0, TOP).map(view),
       biggest: [...living].sort((a, b) => b.alive - a.alive).slice(0, 6).map((f) => ({ id: f.id, ...label(f), hue: f.base.hue, alive: f.alive, gen: f.gen })),
       designers: [...designers.values()].sort((a, b) => b.births - a.births || b.families - a.families).slice(0, TOP),
@@ -139,13 +175,16 @@ export function createRecords(saved, aliveOf) {
         startDay: int(r.startDay), endDay: Number.isInteger(r.endDay) ? r.endDay : null, gen: int(r.gen, 1), peak: int(r.peak, 1), births: int(r.births),
         traits: Array.isArray(r.traits) ? r.traits.filter((t) => traitById(t)) : [],
         catches: int(r.catches),
+        base: r.base ? sanitizeGenome(r.base) : null, last: r.last && r.base ? sanitizeGenome(r.last) : null, returned: r.returned === true,
+        week: Number.isInteger(r.week) ? r.week : null, won: Number.isInteger(r.won) ? r.won : null,
         story: Array.isArray(r.story) ? r.story.filter((m) => m && Number.isInteger(m.day) && typeof m.text === 'string' && m.text.length <= 160).slice(-STORY).map(({ day, text }) => ({ day, text })) : [],
       });
     }
     const entry = (x) => x && Number.isInteger(x.day) && isName(x.genus, /^[A-Z][a-z]{1,23}$/) && isName(x.species, /^[a-z]{1,24}$/) && isName(x.by, /^(@[a-z0-9]{1,16}|wild)$/);
     for (const [id, f] of Object.entries(saved.firsts ?? {})) if (traitById(id) && entry(f)) firsts[id] = { day: f.day, genus: f.genus, species: f.species, by: f.by };
+    if (Number.isInteger(saved.week) && saved.week <= week) week = saved.week; // a week that ended while the server was down is settled next
     if (Array.isArray(saved.rare)) rare = saved.rare.filter((x) => entry(x) && traitById(x.trait)).slice(0, RARE_LOG).map(({ day, trait, genus, species, by }) => ({ day, trait, genus, species, by }));
   }
 
-  return { onEvent, observe, board, designer, lookup, toJSON: () => ({ families: [...families.values()], firsts, rare }) };
+  return { onEvent, observe, board, designer, lookup, returnable, toJSON: () => ({ families: [...families.values()], firsts, rare, week }) };
 }
