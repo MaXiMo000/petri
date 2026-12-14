@@ -36,8 +36,9 @@ const NO_RIPPLES = new Float32Array(16);
  * The "Design a creature" dialog: a live preview swimming in pool water plus the controls.
  * onRelease(genome, handle, genus) sends the design to the pool and resolves to
  * { ok } or { ok: false, error }; the dialog stays open with the message when it fails.
+ * swimming(form) tells how many creatures with a body type are in the pool.
  */
-export function createDesigner({ dialog, onRelease }) {
+export function createDesigner({ dialog, onRelease, swimming }) {
   const form = dialog.querySelector('form');
   const f = form.elements;
   const box = dialog.querySelector('.designer-preview');
@@ -49,7 +50,7 @@ export function createDesigner({ dialog, onRelease }) {
   const pet = { g: null, phase: 0, angle: 0, spine: null, scale: 0 };
   const tailField = dialog.querySelector('.field-tail'), finsLegend = dialog.querySelector('.legend-fins');
   const finLabels = [...form.querySelectorAll('input[name="fins"] + span')], ciliaLabel = dialog.querySelector('.label-cilia');
-  const habitHint = dialog.querySelector('#hint-habit'), dietHint = dialog.querySelector('#hint-diet');
+  const formHint = dialog.querySelector('#hint-form'), habitHint = dialog.querySelector('#hint-habit'), dietHint = dialog.querySelector('#hint-diet');
   const releaseButton = dialog.querySelector('button[value="release"]'), errorOut = dialog.querySelector('.designer-error');
   let genus = randomGenus(), shownForm = -1, releasing = false;
   let water = null, waterTried = false, W = 0, H = 0, dpr = 1;
@@ -118,6 +119,8 @@ export function createDesigner({ dialog, onRelease }) {
   function sync() {
     pet.g = readForm();
     syncForm(pet.g);
+    const others = swimming(pet.g.form);
+    formHint.textContent = others ? `${others} in the pool right now.` : 'None in the pool right now. Yours would be the only one.';
     habitHint.textContent = HABIT_HINTS[pet.g.habit];
     dietHint.textContent = DIET_HINTS[pet.g.diet];
     for (const k of Object.keys(WORDS)) {
@@ -179,9 +182,14 @@ export function createDesigner({ dialog, onRelease }) {
     dialog.close('release');
   }
 
-  function open() {
-    if (!pet.g) surprise();
-    else { genus = randomGenus(); sync(); }
+  // Opens on the last unreleased design, a random one, or `from`: a creature's genes to start from.
+  function open(from) {
+    if (!from && !pet.g) surprise();
+    else {
+      genus = randomGenus();
+      if (from) writeForm(from);
+      sync();
+    }
     showError('');
     dialog.returnValue = '';
     dialog.showModal();

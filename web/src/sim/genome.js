@@ -1,4 +1,4 @@
-import { rand, clamp, andList } from '../util.js';
+import { rand, clamp, andList, plural } from '../util.js';
 import { cleanTraits, inheritTraits, traitById } from './traits.js';
 
 export const SPINE_POINTS = 10;
@@ -138,8 +138,8 @@ export function describe(g) {
   return `${words.join(', ')} ${NOUNS[g.form]} with ${andList([...parts, EYES[g.eyes]])}.${habit}`;
 }
 
-// What a child gained or lost compared with its parent, in plain words. New traits come first.
-export function changes(parent, child) {
+// What sets a creature apart from its parent or an earlier ancestor, in plain words. New traits come first.
+function differences(parent, child) {
   const out = child.traits.filter((id) => !parent.traits.includes(id)).reverse().map((id) => traitById(id).gain);
   const jelly = child.form === JELLY;
   if (child.len - parent.len > 2.5) out.push(jelly ? 'a bigger bell' : 'a longer body');
@@ -158,5 +158,16 @@ export function changes(parent, child) {
   else if (parent.speed - child.speed > 0.07) out.push('less speed');
   if (child.sight - parent.sight > 15) out.push('sharper sight');
   if (colorIndex(child) !== colorIndex(parent)) out.push('a new color');
+  return out;
+}
+
+export function changes(parent, child) {
+  const out = differences(parent, child);
   return out.length ? `Changed from its parent: ${andList(out.slice(0, 2))}.` : 'Born the same as its parent.';
+}
+
+// How far a creature has drifted from its family's first member, `back` generations ago.
+export function drift(first, g, back) {
+  const out = differences(first, g), ago = `The family ${plural(back, 'generation')} ago`;
+  return out.length ? `${ago}. Since then: ${andList(out.slice(0, 3))}.` : `${ago}, much the same.`;
 }

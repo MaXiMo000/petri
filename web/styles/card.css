@@ -32,11 +32,13 @@
 .card-name { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
 .card-name:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .card-who { margin-top: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.card-body { padding: var(--space-4) var(--space-6) var(--space-6); font-size: var(--text-base); }
+.card-body { --card-pad: var(--space-6); padding: var(--space-4) var(--card-pad) var(--card-pad); font-size: var(--text-base); }
 .card-change, .card-family, .card-by, .card-share { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
-.card-by .link, .card-share .link { color: var(--ink); }
-.card-share .link { margin-left: 0; }
-.card-share .link + .link { margin-left: var(--space-4); }
+.card-then { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); }
+.card-then[hidden] { display: none; }
+.card-first { display: block; width: 68px; height: 52px; border-radius: var(--radius-sm); }
+.card-by .link, .card-share .link { margin-left: 0; color: var(--ink); }
+.card-share { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .card-rarity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 600; }
 .card-news { margin-top: var(--space-2); padding: 6px var(--space-3); border-radius: var(--radius-sm); background: rgba(29, 50, 50, .08); font-size: var(--text-sm); }
 .card-story { margin-top: var(--space-3); font-size: var(--text-sm); }
@@ -45,7 +47,8 @@
 .card-story li { position: relative; padding: 0 0 var(--space-2) var(--space-3); color: var(--ink-muted); }
 .card-story li::before { content: ''; position: absolute; left: -5px; top: .5em; width: 8px; height: 8px; border-radius: 50%; background: var(--sand); box-shadow: inset 0 0 0 2px rgba(29, 50, 50, .45); }
 .card-story time { display: block; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.card-actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
+/* Pinned to the card's bottom edge, so Follow and Close stay in reach when the card scrolls. */
+.card-actions { position: sticky; bottom: 0; display: flex; gap: var(--space-2); margin: var(--space-2) calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)); padding: var(--space-3) var(--card-pad) var(--card-pad); background: var(--sand); }
 
 /* Compact head with a small portrait beside the name: phones and short screens. */
 @media (max-width: 560px), (max-width: 860px) and (orientation: portrait), (max-height: 560px) and (orientation: landscape) {
@@ -53,8 +56,7 @@
   .card-portrait { width: 72px; height: 72px; border-radius: var(--radius-md); }
   .card-title { padding: 0; }
   .card-name { font-size: var(--text-lg); }
-  .card-body { padding: var(--space-3) var(--space-4) var(--space-4); }
-  .card-actions { margin-top: var(--space-4); }
+  .card-body { --card-pad: var(--space-4); padding-top: var(--space-3); }
 }
 
 /* Bottom sheet. Keep in sync with `stacked` in src/media.js. */

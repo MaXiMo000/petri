@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { LIMITS, sanitizeGenome, randomGenome, mutate, cross, describe, JELLY, EEL, SQUID, SCHOOLS, LURKS, HUNTS } = await import('../web/src/sim/genome.js');
+const { LIMITS, sanitizeGenome, randomGenome, mutate, cross, describe, drift, JELLY, EEL, SQUID, SCHOOLS, LURKS, HUNTS } = await import('../web/src/sim/genome.js');
 const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
 const { cleanName, epithet, hybridGenus } = await import('../web/src/sim/names.js');
 const { createWorld, makeSpine, DAY, POOL_RADIUS, MAX_CREATURES } = await import('../web/src/sim/world.js');
@@ -122,6 +122,24 @@ test('a hybrid blends its parents and takes half of each name', () => {
     assert.equal(h.form, EEL);
     assert.ok(h.len > 28 && h.len < 48, `len ${h.len}`);
   }
+});
+
+test('a pool taken over by hybrids of one body gets every body and hunters back', () => {
+  const saved = JSON.parse(JSON.stringify(createWorld({ onEvent() {} }).snapshot()));
+  for (const f of saved.families) Object.assign(f, { genus: 'Nauta', species: 'hybrida' });
+  for (const c of saved.creatures) Object.assign(c.g, { form: 0, diet: 0 });
+  const seen = new Set(), world = createWorld({ saved, onEvent() {} });
+  for (let d = 0; d < 60; d++) {
+    for (let i = 0; i < DAY * 10; i++) world.simulate(0.1);
+    for (const c of world.creatures) { seen.add(c.g.form); if (c.g.diet === HUNTS) seen.add('hunter'); }
+  }
+  assert.equal(seen.size, 6, [...seen].join());
+});
+
+test('a card tells how far a creature has drifted from its first ancestor', () => {
+  const first = sanitizeGenome({ ...randomGenome(), form: 0, len: 30, eyes: 1, traits: [] });
+  assert.equal(drift(first, first, 1), 'The family 1 generation ago, much the same.');
+  assert.equal(drift(first, { ...first, len: 40, eyes: 3 }, 1204), 'The family 1,204 generations ago. Since then: a longer body and three eyes.');
 });
 
 test('the pool runs ten simulated minutes without breaking', () => {

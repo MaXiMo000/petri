@@ -10,7 +10,7 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **Five body types**: fish, rays with rippling wings, jellies that pulse along trailing tentacles, eels that ripple their whole length, and squid that jet mantle-first with their arms trailing behind.
 - **Habits**: a creature roams the pool, swims in a school with its family (saving energy in their wake), or lurks in place and burns little while it waits for food to drift by.
 - **Hunters**: a designed or wild creature can hunt as well as graze. It catches creatures much smaller than itself, only from families big enough to spare one, and burns more energy the more hunters share the pool. Prey flee when they see a hunter coming.
-- **Hybrids**: now and then two creatures of the same body type from different families have a hybrid young. It blends its parents' genes, takes half of each genus name, and counts for both designers.
+- **Hybrids**: now and then two creatures of the same body type from different families have a hybrid young. It blends its parents' genes, takes half of each genus name, and counts for both designers. Like mules, hybrids do not cross again; they only breed within their own family.
 - **Day and night**: a full day and night in the pool takes two minutes. In the dark everyone sees less, except creatures that glow.
 - **Weather**: between calm spells a storm sweeps the pool with a current and stirs up food, a plankton bloom turns the water green and feeds everyone, or a red tide makes everyone burn energy faster.
 - **Rocks and kelp**: every pool has its own rocks that creatures swim around and kelp beds where they hide from hunters. Lurkers rest more cheaply in the kelp.
@@ -20,13 +20,15 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **Rare traits**: some creatures are born with something nobody can design, from uncommon feelers, tiger bands and glowing spots to rare iridescent and glass bodies and two mythic skins, gilded and starlit, about 1 in 9,000 births. Traits run in families, so a lucky birth can start a line of them.
 - **Daily treats**: every visitor gets three plankton blooms, two golden krill and one moon pearl a day to drop anywhere in the pool. Krill makes whoever eats it ready to breed. A moon pearl makes the next young of whoever swallows it far more likely to carry rare traits.
 - **Family stories**: a designed family's card keeps its story: how it began, generation milestones, first rare young, catches, peak size and how it ended.
+- **Then and now**: a creature's card shows the first member of its family beside it, and what has changed since.
+- **Design one like it**: start a design from any creature in the pool. The designer also shows how many of each body type are swimming right now.
 - **Pictures**: save any creature as a portrait picture with its name, generation and designer, ready to post.
 - **Designer pages**: every designer has a public page with their families, total births, longest line, badges (such as 50 generations, a rare trait bred or a hybrid) and the rare traits their families bred. A name belongs to the browser that used it first, and its designer key moves it to another phone or computer.
 - **Share links**: any family or designer page can be shared. On phones it opens the share sheet; elsewhere the link is copied. Opening `/#f12` follows family 12 and `/#@mira` opens a designer's page.
 - **Pool records**: the biggest families right now, the longest lines ever, the top designers and the latest rare births.
 - **Field guide**: every rare trait, grouped by rarity, with its odds and who first bred it in the pool. A trait is added to your guide the first time you open the card of a creature that has it.
 - **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away.
-- **Wild families**: when the pool runs low, wild families drift in on the tide, so it never empties.
+- **Wild families**: when the pool runs low, wild families drift in on the tide, so it never empties. The tide also brings back any body type, or hunters, that died out, so the pool stays varied.
 - **Sound**: gentle water and bubbles made in the browser, rougher in a storm and hushed at night. Off until you turn it on.
 - **Works everywhere**: phones (upright and on their side), tablets and desktops, with keyboard support, screen-reader labels and reduced-motion support.
 
@@ -65,6 +67,8 @@ docker build -t petri .
 docker run -d -p 8080:8080 -v petri-data:/data -e TRUST_PROXY=1 -e NODE_ENV=production petri
 ```
 
+On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture.
+
 Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` while the server is up.
 
 ## Tests
@@ -73,7 +77,7 @@ Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` wh
 npm test
 ```
 
-The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges and restarts.
+The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges and restarts.
 
 ## Project layout
 
@@ -92,6 +96,7 @@ server/
 web/
   index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page, designer key
   favicon.svg           Tab icon
+  preview.jpg           Picture shown when a link to the site is shared
   styles/
     app.css             Tokens, base styles, buttons, rarity badges and the page layout
     card.css            Creature card (side panel on wide screens, bottom sheet on phones)

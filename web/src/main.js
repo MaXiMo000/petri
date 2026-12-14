@@ -92,6 +92,7 @@ const card = createCard({
     return fresh.length ? `New in your field guide: ${andList(fresh)}.` : '';
   },
   onProfile: (by) => profile.open(by),
+  onDesign: (g) => designer.open(g),
 });
 families = createFamilies({
   root: $('mine'), list: $('mine-list'), mine, pool: world, call, onWatch: watch,
@@ -100,6 +101,7 @@ families = createFamilies({
 const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), call, onChoose: startDrop });
 const designer = createDesigner({
   dialog: $('designer'),
+  swimming: (form) => world.creatures.filter((c) => c.g.form === form).length,
   async onRelease(genome, handle, genus) {
     const res = await call('/api/release', { genome, handle, genus });
     if (res.ok) {

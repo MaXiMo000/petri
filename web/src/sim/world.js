@@ -1,7 +1,7 @@
 import { TAU, rand, gauss, clamp, angleDiff, plural, pick } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, HUNTS, randomGenome, sanitizeGenome, mutate, cross, changes } from './genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, HUNTS, LIMITS, randomGenome, sanitizeGenome, mutate, cross, changes } from './genome.js';
 import { inheritTraits, traitById, glows } from './traits.js';
-import { WILD, randomGenus, wildSpecies, hybridGenus, HYBRID_SPECIES, binomial, cleanName } from './names.js';
+import { WILD, randomGenus, wildSpecies, hybridGenus, HYBRID_SPECIES, isHybrid, binomial, cleanName } from './names.js';
 import { TREATS, PLAIN, PEARL, KRILL } from './treats.js';
 import { WEATHER, isWeather } from './weather.js';
 import { createScenery, sanitizeScenery, clearOfRocks, inKelp } from './scenery.js';
@@ -22,6 +22,7 @@ const PEARL_BIRTHS = 3;  // how many young a moon pearl affects
 const SAVE_VERSION = 2;
 const MIN_FAMILIES = 5;  // below this, or below FEW_CREATURES, wild families drift in
 const FEW_CREATURES = 40;
+const TIDE_CHECK = 3 * DAY; // how often the tide looks for a body form, or hunters, missing from the pool
 const FAMILY_MAX = 30;   // no family breeds past this; with many families the limit is lower, so none takes over
 const FOUNDER_MATURES = 0.4 * DAY; // a family's first creature breeds early; later generations wait a day or more
 const MATURES = 1.2 * DAY;
@@ -109,6 +110,7 @@ export function createWorld({ onEvent, saved = null }) {
   let time = 41 * DAY;
   let foodClock = 0;
   let releaseClock = 0;
+  let tideClock = TIDE_CHECK;
   let weather = 'calm', weatherClock = calmFor();
   let scenery = createScenery(R);
   let familyLimit = FAMILY_MAX, hunterBurn = 1, dark = 0;
@@ -270,18 +272,21 @@ export function createWorld({ onEvent, saved = null }) {
     }
   }
 
-  // A creature of another family with the same body, close enough to have young with.
+  // A creature of another family with the same body, close enough to have young with. Hybrids
+  // only breed within their own family: crossing again and again would blend the pool into one.
   function mateNear(c) {
     const h = c.spine[0];
-    return creatures.find((o) => o.fam !== c.fam && o.g.form === c.g.form && !o.caught && Math.hypot(o.spine[0].x - h.x, o.spine[0].y - h.y) < HYBRID_RANGE);
+    return creatures.find((o) => o.fam !== c.fam && o.g.form === c.g.form && !isHybrid(o.fam) && !o.caught && Math.hypot(o.spine[0].x - h.x, o.spine[0].y - h.y) < HYBRID_RANGE);
   }
 
   // A hybrid young starts a family of its own, credited to the designers of both parents.
   function hybridBirth(c, mate, tail) {
     const designers = [...new Set([c.fam.by, mate.fam.by].filter((by) => by !== WILD))];
+    let genus = hybridGenus(c.fam.genus, mate.fam.genus);
+    while (families.some((f) => isHybrid(f) && f.genus === genus)) genus = randomGenus(); // the same pair may cross twice
     const fam = newFamily({
       by: designers[0] ?? WILD, partner: designers[1] ?? null, startDay: day(),
-      genus: hybridGenus(c.fam.genus, mate.fam.genus), species: HYBRID_SPECIES, base: cross(c.g, mate.g),
+      genus, species: HYBRID_SPECIES, base: cross(c.g, mate.g),
     });
     const child = spawn(fam, fam.base, null, tail.x, tail.y, 1, 0, c.heading + Math.PI + rand(-1, 1));
     Object.assign(child, { energy: 1, repro: 0, note: `A hybrid of ${binomial(c.fam)} and ${binomial(mate.fam)}.` });
@@ -292,7 +297,7 @@ export function createWorld({ onEvent, saved = null }) {
     c.repro = rand(0.7, 1.1) * DAY * (c.fam.alive < SMALL_FAMILY ? 0.6 : 1);
     c.energy -= 0.55;
     const tail = c.spine[N - 1];
-    const mate = Math.random() < HYBRID_CHANCE && livingFamilies() < HYBRID_FAMILIES ? mateNear(c) : null;
+    const mate = Math.random() < HYBRID_CHANCE && !isHybrid(c.fam) && livingFamilies() < HYBRID_FAMILIES ? mateNear(c) : null;
     if (mate) {
       hybridBirth(c, mate, tail);
       return;
@@ -396,11 +401,29 @@ export function createWorld({ onEvent, saved = null }) {
     releaseClock -= dt;
     if (releaseClock <= 0 && creatures.length < CAP && (creatures.length < FEW_CREATURES || livingFamilies() < MIN_FAMILIES)) {
       releaseClock = 10;
-      const p = randomPoint(R * 0.6);
-      const fam = newFamily({ startDay: day() });
-      const c = spawn(fam, fam.base, null, p.x, p.y, 1, 0);
-      onEvent({ kind: 'release', fam, creature: c, parts: ['A wild ', { i: binomial(fam) }, ' drifted in on the tide.'] });
+      driftIn(randomGenome());
     }
+    // It also brings back what the pool has lost, so no body form or way of life is gone for good.
+    tideClock -= dt;
+    if (tideClock <= 0) {
+      tideClock = TIDE_CHECK;
+      const lost = whatIsMissing();
+      if (lost && creatures.length < MAX_CREATURES) driftIn({ ...randomGenome(), ...lost });
+    }
+  }
+
+  function driftIn(base) {
+    const p = randomPoint(R * 0.6), fam = newFamily({ startDay: day(), base });
+    const c = spawn(fam, base, null, p.x, p.y, 1, 0);
+    onEvent({ kind: 'release', fam, creature: c, parts: ['A wild ', { i: binomial(fam) }, ' drifted in on the tide.'] });
+  }
+
+  // Genes no living creature has: a missing body form first, then hunting; null when all are here.
+  function whatIsMissing() {
+    const lost = [];
+    for (let form = LIMITS.form[0]; form <= LIMITS.form[1]; form++) if (!creatures.some((c) => c.g.form === form)) lost.push({ form });
+    if (lost.length) return pick(lost);
+    return creatures.some((c) => c.g.diet === HUNTS) ? null : { diet: HUNTS };
   }
 
   // A designer's creature starts a new family. Returns null when the pool is full.

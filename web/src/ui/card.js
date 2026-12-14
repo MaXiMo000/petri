@@ -1,7 +1,7 @@
-import { describe } from '../sim/genome.js';
+import { describe, drift } from '../sim/genome.js';
 import { TIER_NAMES, rarityOf, traitById } from '../sim/traits.js';
 import { WILD, binomial, isHybrid } from '../sim/names.js';
-import { ageText } from '../sim/world.js';
+import { ageText, makeSpine } from '../sim/world.js';
 import { drawPortrait, sandFill } from '../render/portrait.js';
 import { setText } from './dom.js';
 import { shareLink } from './share.js';
@@ -12,18 +12,19 @@ import { savePhoto } from './photo.js';
  * and follows a creature, closing it lets the camera drift back to the whole pool.
  * onOpen(creature) runs as it opens and returns a short note for the card, or ''.
  * onProfile(handle) opens the page of the creature's designer. loadFamily(id) resolves to a
- * designed family's record (with its story), or null.
+ * designed family's record (with its story), or null. onDesign(genome) starts a design from a creature.
  */
-export function createCard({ root, view, world, scene, returnFocus, onOpen, onProfile, loadFamily }) {
+export function createCard({ root, view, world, scene, returnFocus, onOpen, onProfile, onDesign, loadFamily }) {
   const q = (sel) => root.querySelector(sel);
   const el = {
     portrait: q('.card-portrait'), name: q('.card-name'), binomial: q('.card-binomial'), who: q('.card-who'),
     desc: q('.card-desc'), change: q('.card-change'), family: q('.card-family'), follow: q('.card-follow'), close: q('.card-close'),
     rarity: q('.card-rarity'), tier: q('.card-rarity .tier'), traits: q('.card-traits'), news: q('.card-news'),
     by: q('.card-by'), designer: q('.card-designer'), partner: q('.card-partner'), partnerLink: q('.card-partner-link'), share: q('.card-share-link'), photo: q('.card-photo'),
+    then: q('.card-then'), first: q('.card-first'), drift: q('.card-drift'), design: q('.card-design'),
     story: q('.card-story'), storyList: q('.card-story-list'),
   };
-  const pctx = el.portrait.getContext('2d');
+  const pctx = el.portrait.getContext('2d'), fctx = el.first.getContext('2d');
   const pool = root.parentElement;
   let pw = 0, ph = 0, dpr = 1, sand = null, tickClock = 0, news = '', storyFamily = 0;
 
@@ -36,7 +37,21 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
       el.portrait.height = Math.round(ph * dpr);
       sand = sandFill(pctx, pw, ph);
     }
-    if (view.selected) updateFocus();
+    if (!view.selected) return;
+    updateFocus();
+    drawFirst(view.selected.fam.base);
+  }
+
+  // The family's first member, drawn once as a still beside the live portrait.
+  function drawFirst(g) {
+    const w = el.first.clientWidth, h = el.first.clientHeight;
+    if (!w || !h) return;
+    el.first.width = Math.round(w * dpr);
+    el.first.height = Math.round(h * dpr);
+    fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fctx.fillStyle = sandFill(fctx, w, h);
+    fctx.fillRect(0, 0, w, h);
+    drawPortrait(fctx, { g, phase: 0, spine: makeSpine(0, 0, 0, g.len) }, w, h);
   }
 
   // Keep the followed creature centered in the part of the pool the card does not cover.
@@ -66,6 +81,8 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
     setText(el.desc, describe(c.g));
     const wild = fam.by === WILD;
     setText(el.change, c.note ?? (wild ? 'First of its family. Nobody designed it.' : fam.mine ? 'First of its family. You designed it.' : 'First of its family.'));
+    el.then.hidden = c.generation === 1;
+    if (c.generation > 1) setText(el.drift, drift(fam.base, c.g, c.generation - 1));
     const living = others === 0
       ? (c.alive ? 'It is the last of its family.' : 'Its family has died out.')
       : `${others} other${others === 1 ? '' : 's'} of its family ${others === 1 ? 'is' : 'are'} alive.`;
@@ -109,8 +126,8 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
     root.inert = false;
     root.classList.add('is-open');
     pool.classList.add('card-open');
-    measure();
     update();
+    measure();
     if (moveFocus) el.name.focus({ preventScroll: true });
   }
 
@@ -157,6 +174,7 @@ export function createCard({ root, view, world, scene, returnFocus, onOpen, onPr
   el.designer.addEventListener('click', () => { if (view.selected) onProfile(view.selected.fam.by); });
   el.partnerLink.addEventListener('click', () => { if (view.selected?.fam.partner) onProfile(view.selected.fam.partner); });
   el.photo.addEventListener('click', () => { if (view.selected) savePhoto(el.photo, view.selected); });
+  el.design.addEventListener('click', () => { if (view.selected) onDesign(view.selected.g); });
   el.share.addEventListener('click', () => {
     const fam = view.selected?.fam;
     if (fam) shareLink(el.share, `${location.origin}/#f${fam.id}`, `${binomial(fam)} in Petri`);

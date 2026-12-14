@@ -8,7 +8,11 @@
 <meta property="og:title" content="Petri">
 <meta property="og:description" content="A shared rock pool online. Design a creature, let it go, and watch its family evolve live with everyone else's.">
 <meta property="og:type" content="website">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://petri-kz0k.onrender.com/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A sunlit rock pool seen from above, full of small inked creatures">
+<meta name="twitter:card" content="summary_large_image">
 <title>Petri</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -76,13 +80,17 @@
         <p class="card-desc"></p>
         <p class="card-news" hidden></p>
         <p class="card-change"></p>
+        <div class="card-then" hidden>
+          <canvas class="card-first" aria-hidden="true"></canvas>
+          <p class="card-drift"></p>
+        </div>
         <p class="card-family"></p>
         <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button><span class="card-partner" hidden> and <button class="link card-partner-link" type="button"></button></span></p>
         <details class="card-story" hidden>
           <summary>Family story</summary>
           <ol class="card-story-list"></ol>
         </details>
-        <p class="card-share"><button class="link card-share-link" type="button">Share this family</button> <button class="link card-photo" type="button">Save a picture</button></p>
+        <p class="card-share"><button class="link card-share-link" type="button">Share this family</button> <button class="link card-photo" type="button">Save a picture</button> <button class="link card-design" type="button">Design one like it</button></p>
         <div class="card-actions">
           <button class="btn btn-ink card-follow" type="button">Stop following</button>
           <button class="btn btn-line card-close" type="button">Close</button>
@@ -114,7 +122,7 @@
       <div class="designer-controls">
         <section class="group" aria-labelledby="group-look">
           <h3 class="group-title" id="group-look">Look</h3>
-          <fieldset class="choice">
+          <fieldset class="choice" aria-describedby="hint-form">
             <legend class="label">Body</legend>
             <div class="seg">
               <label><input type="radio" name="form" value="0"><span>Fish</span></label>
@@ -123,6 +131,7 @@
               <label><input type="radio" name="form" value="3"><span>Eel</span></label>
               <label><input type="radio" name="form" value="4"><span>Squid</span></label>
             </div>
+            <p class="hint" id="hint-form"></p>
           </fieldset>
           <fieldset class="choice">
             <legend class="label">Color</legend>
