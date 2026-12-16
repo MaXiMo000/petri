@@ -111,6 +111,7 @@ web/
   index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page, designer key
   favicon.svg           Tab icon
   preview.jpg           Picture shown when a link to the site is shared
+  fonts/                Bricolage Grotesque (latin letters), served from here, and its licence (SIL OFL 1.1)
   styles/
     app.css             Tokens, base styles, buttons, rarity badges and the page layout
     card.css            Creature card (side panel on wide screens, bottom sheet on phones)

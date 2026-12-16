@@ -21,7 +21,7 @@ const REPORT_EVERY = 500;   // ms between progress reports to viewers waiting on
 
 // inlineScripts allows the page's import map, which the static server writes.
 const csp = (inlineScripts) => [
-  "default-src 'self'", `script-src 'self' ${inlineScripts}`, "style-src 'self' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+  "default-src 'self'", `script-src 'self' ${inlineScripts}`, "style-src 'self'", "font-src 'self'",
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
 

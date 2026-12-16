@@ -32,4 +32,5 @@ families people release and their history are public.
 - Saved data is checked field by field when the server starts and when the page reads it.
 - Pages are served with a strict Content Security Policy and other security headers. Text from
   the pool is always written to the page as plain text, never as HTML.
-- The page loads no third-party scripts. The only outside request is for the web font.
+- The page makes no requests to other sites: its scripts, styles and font are all served by
+  the same server.

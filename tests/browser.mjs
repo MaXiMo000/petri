@@ -16,10 +16,11 @@ test('the page joins the pool, draws it and releases a design, with no errors', 
     // The stats line counts creatures once the live stream has sent the pool.
     await browser.waitFor(`document.body.classList.contains('is-ready') && /^[1-9]\\d* creatures? from/.test(document.getElementById('stats').textContent)`);
     assert.equal(await browser.evaluate(`document.getElementById('pool-water').hidden`), false, 'the WebGL water runs');
-    // Every script and style came from this server by its hashed URL, so browsers can keep it.
-    const unhashed = await browser.evaluate(`performance.getEntriesByType('resource').map((e) => new URL(e.name))
-      .filter((u) => /\\.(js|css)$/.test(u.pathname) && (u.origin !== location.origin || !u.searchParams.has('v'))).map(String)`);
-    assert.deepEqual(unhashed, []);
+    // Nothing came from another site, and every script, style and font came by its hashed URL, so browsers can keep it.
+    const stray = await browser.evaluate(`performance.getEntriesByType('resource').map((e) => new URL(e.name))
+      .filter((u) => u.origin !== location.origin || (/\\.(js|css|woff2)$/.test(u.pathname) && !u.searchParams.has('v'))).map(String)`);
+    assert.deepEqual(stray, []);
+    assert.ok(await browser.evaluate(`document.fonts.check('700 16px "Bricolage Grotesque"')`), 'the font loaded');
     // Creatures are drawn: a good share of the creature layer is not see-through.
     const inked = await browser.evaluate(`(() => {
       const c = document.getElementById('pool-creatures'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;

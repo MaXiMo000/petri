@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
 };
 const KEEP = 'public, max-age=31536000, immutable';
 
@@ -34,10 +35,11 @@ function modulesFrom(files, start) {
  * Serves the page. Every file is read once at startup (the site is small) and kept with a gzip
  * copy and a content hash, so requests are answered from memory. Only listed file types are served.
  *
- * The page links its styles, icon and script by hashed URLs (?v=hash), and an import map gives
- * every module it loads a hashed URL too, so browsers keep them for a year and fetch only what
- * changed; modulepreload fetches them all at once instead of one level of imports at a time. The
- * page itself is checked on every visit. `inlineScripts` is the CSP hash that allows the import map.
+ * The page links its styles, font, icon and script by hashed URLs (?v=hash), stylesheets link
+ * their files the same way, and an import map gives every module the page loads a hashed URL too,
+ * so browsers keep them for a year and fetch only what changed; modulepreload fetches the modules
+ * all at once instead of one level of imports at a time. The page itself is checked on every visit.
+ * `inlineScripts` is the CSP hash that allows the import map.
  */
 export function createStatic(root) {
   const files = new Map();
@@ -47,6 +49,14 @@ export function createStatic(root) {
   }
 
   const hashed = (url) => `${url}?v=${files.get(url).hash}`;
+  for (const [url, file] of files) {
+    if (file.type !== TYPES['.css']) continue;
+    const css = file.body.toString().replace(/url\("([^":?#]+)"\)/g, (all, path) => {
+      const to = new URL(path, `http://page${url}`).pathname;
+      return files.has(to) ? `url("${hashed(to)}")` : all;
+    });
+    files.set(url, entry(Buffer.from(css), file.type));
+  }
   const modules = modulesFrom(files, '/src/main.js');
   const importMap = JSON.stringify({ imports: Object.fromEntries(modules.map((url) => [url, hashed(url)])) });
   const page = files.get('/index.html').body.toString()

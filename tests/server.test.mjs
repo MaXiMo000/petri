@@ -45,6 +45,7 @@ test('the page is served with security headers, and only files inside web/', asy
   const res = await get('/');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.doesNotMatch(res.headers.get('content-security-policy'), /https?:/, 'nothing is loaded from other sites');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.match(await res.text(), /<title>Petri<\/title>/);
   assert.equal((await get('/../package.json')).status, 404);
