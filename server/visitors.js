@@ -4,7 +4,7 @@ import { TREATS, treatDay } from '../web/src/sim/treats.js';
 const KEY = /^[0-9a-f]{64}$/;
 const RELEASE_GAP = 30_000;      // ms between one visitor's releases
 const RELEASES_PER_DAY = 12;     // per visitor
-const NETWORK_RELEASES = 40;     // per IP address per day, for everyone behind it together
+const NETWORK_RELEASES = 40;     // per network per day, for everyone on it together
 const NETWORK_TREATS = 8 * Object.values(TREATS).reduce((n, t) => n + t.perDay, 0); // eight visitors' worth per network per day
 const HANDLES_PER_KEY = 5;
 
@@ -55,11 +55,11 @@ export function createVisitors(saved) {
   }
 
   // Spends one treat. Returns an error message, or null when it went through.
-  function useTreat(hash, ip, id) {
+  function useTreat(hash, network, id) {
     if (treatsLeft(hash)[id] <= 0) return `You have used today's ${TREATS[id].a.replace(/^(a|some) /, '')}. New treats come at midnight UTC.`;
-    if (count(networkTreats, ip) >= NETWORK_TREATS) return 'Too many treats from this network today. Try again tomorrow.';
+    if (count(networkTreats, network) >= NETWORK_TREATS) return 'Too many treats from this network today. Try again tomorrow.';
     bump(treats, `${hash}:${id}`);
-    bump(networkTreats, ip);
+    bump(networkTreats, network);
     return null;
   }
 
@@ -79,19 +79,19 @@ export function createVisitors(saved) {
 
   const owns = (hash, handle) => owners.get(handle) === hash;
 
-  function checkRelease(hash, ip, now = Date.now()) {
+  function checkRelease(hash, network, now = Date.now()) {
     roll();
     const wait = RELEASE_GAP - (now - (lastRelease.get(hash) ?? 0));
     if (wait > 0) return `Your last creature is still settling in. Try again in ${Math.ceil(wait / 1000)} seconds.`;
     if (count(releases, hash) >= RELEASES_PER_DAY) return `That is ${RELEASES_PER_DAY} releases today, the most for one day. Come back tomorrow.`;
-    if (count(networkReleases, ip) >= NETWORK_RELEASES) return 'Too many releases from this network today. Try again tomorrow.';
+    if (count(networkReleases, network) >= NETWORK_RELEASES) return 'Too many releases from this network today. Try again tomorrow.';
     return null;
   }
 
-  function noteRelease(hash, ip, now = Date.now()) {
+  function noteRelease(hash, network, now = Date.now()) {
     lastRelease.set(hash, now);
     bump(releases, hash);
-    bump(networkReleases, ip);
+    bump(networkReleases, network);
   }
 
   const toJSON = () => ({ day, owners: [...owners], treats: [...treats], releases: [...releases] });

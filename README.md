@@ -100,7 +100,8 @@ server/
   records.js            Public history: designed families and their stories, firsts and rare births
   history.js            How many of each family were alive, sampled for the chart
   visitors.js           Designer names, daily treats and release limits
-  limiter.js            Requests per address per minute
+  limiter.js            Requests per network per minute
+  address.js            Visitor addresses, and the network each one counts against
   blocklist.js          Names that are not allowed
   static.js             Serves the page from memory with gzip and ETags
   store.js              Saving and loading JSON files safely

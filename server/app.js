@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createWorld } from '../web/src/sim/world.js';
 import { TICK } from '../web/src/sim/wire.js';
@@ -10,6 +9,7 @@ import { createHistory } from './history.js';
 import { createStream } from './stream.js';
 import { createApi } from './api.js';
 import { createStatic } from './static.js';
+import { clientAddress, networkOf } from './address.js';
 
 const WEB_ROOT = fileURLToPath(new URL('../web', import.meta.url));
 const STEP = 0.05;          // seconds of pool time per simulation step
@@ -20,19 +20,6 @@ const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
-
-// Behind a proxy the socket address is the proxy's. Cloudflare (in front of Render) replaces
-// CF-Connecting-IP with the real visitor on every request; otherwise the last X-Forwarded-For
-// entry is the one the proxy added, and earlier ones can be made up.
-export function clientAddress(req, trustProxy) {
-  if (trustProxy) {
-    const cloudflare = req.headers['cf-connecting-ip'];
-    if (typeof cloudflare === 'string' && isIP(cloudflare.trim())) return cloudflare.trim();
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) return forwarded.split(',').at(-1).trim();
-  }
-  return req.socket.remoteAddress ?? 'unknown';
-}
 
 /**
  * Runs the shared pool and serves it: the page, the live stream and the API. The pool, its
@@ -90,7 +77,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     if (production) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     try {
       const url = new URL(req.url, 'http://petri.local');
-      if (!(await api(req, res, url, clientAddress(req, trustProxy)))) serveStatic(req, res, url);
+      if (!(await api(req, res, url, networkOf(clientAddress(req, trustProxy))))) serveStatic(req, res, url);
     } catch (err) {
       console.error(`${req.method} ${req.url} failed:`, err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

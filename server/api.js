@@ -6,7 +6,7 @@ import { createLimiter } from './limiter.js';
 
 const BODY_LIMIT = 8 * 1024;
 const RECORDS_FOR = 5000; // ms a records board is reused before it is worked out again
-const API_PER_MINUTE = 300; // requests to /api/ from one address, stream connections included
+const API_PER_MINUTE = 300; // requests to /api/ from one network, stream connections included
 const POOL_FULL = 'The pool is full right now. Try again in a minute.';
 
 class HttpError extends Error {
@@ -55,7 +55,7 @@ export function createApi({ world, records, history, visitors, stream }) {
   const allowed = createLimiter({ limit: API_PER_MINUTE, windowMs: 60_000 });
 
   const routes = {
-    'GET /api/stream': (req, res, { ip }) => stream.connect(req, res, ip),
+    'GET /api/stream': (req, res, { network }) => stream.connect(req, res, network),
 
     'GET /health': (req, res) => send(res, 200, { ok: true, creatures: world.creatures.length, watching: stream.watching() }),
 
@@ -64,41 +64,41 @@ export function createApi({ world, records, history, visitors, stream }) {
       send(res, 200, { handle: hash && visitors.handleOf(hash), treats: visitors.treatsLeft(hash ?? ''), resetIn: untilNextTreatDay() });
     },
 
-    'POST /api/release': async (req, res, { ip }) => {
+    'POST /api/release': async (req, res, { network }) => {
       const hash = visitor(req), body = await readJson(req);
       const handle = cleanName(body.handle);
       if (!handle) throw new HttpError(400, 'Add your name so people know who designed it.');
       if (isBlocked(handle)) throw new HttpError(400, 'That name is not allowed here. Pick another one.');
-      const limited = visitors.checkRelease(hash, ip);
+      const limited = visitors.checkRelease(hash, network);
       if (limited) throw new HttpError(429, limited);
       const taken = visitors.claim(hash, handle);
       if (taken) throw new HttpError(409, taken);
       const genus = isGenus(body.genus) ? body.genus : randomGenus();
       const c = world.release(body.genome, `@${handle}`, genus, epithet(handle));
       if (!c) throw new HttpError(503, POOL_FULL);
-      visitors.noteRelease(hash, ip);
+      visitors.noteRelease(hash, network);
       send(res, 200, released(c));
     },
 
     // Brings back one of the visitor's own families that died out. It counts as a release.
-    'POST /api/return': async (req, res, { ip }) => {
+    'POST /api/return': async (req, res, { network }) => {
       const hash = visitor(req), body = await readJson(req);
       const rec = records.returnable(body.family);
       if (!rec) throw new HttpError(409, 'That family cannot come back.');
       if (![rec.by, rec.partner].some((by) => by && visitors.owns(hash, by.slice(1)))) throw new HttpError(403, 'Only its designer can bring a family back.');
-      const limited = visitors.checkRelease(hash, ip);
+      const limited = visitors.checkRelease(hash, network);
       if (limited) throw new HttpError(429, limited);
       const c = world.bringBack(rec);
       if (!c) throw new HttpError(503, POOL_FULL);
-      visitors.noteRelease(hash, ip);
+      visitors.noteRelease(hash, network);
       send(res, 200, released(c));
     },
 
-    'POST /api/feed': async (req, res, { ip }) => {
+    'POST /api/feed': async (req, res, { network }) => {
       const hash = visitor(req), body = await readJson(req);
       const { treat } = body, x = Number(body.x), y = Number(body.y);
       if (!isTreat(treat) || !Number.isFinite(x) || !Number.isFinite(y)) throw new HttpError(400, 'That treat could not be dropped.');
-      const used = visitors.useTreat(hash, ip, treat);
+      const used = visitors.useTreat(hash, network, treat);
       if (used) throw new HttpError(429, used);
       world.feed(treat, x, y);
       const handle = visitors.handleOf(hash);
@@ -123,7 +123,8 @@ export function createApi({ world, records, history, visitors, stream }) {
     },
   };
 
-  return async function handle(req, res, url, ip) {
+  // network is the visitor's network (see networkOf), which every limit counts against.
+  return async function handle(req, res, url, network) {
     const designer = url.pathname.match(/^\/api\/designers\/([^/]{1,40})$/);
     const route = designer ? null : routes[`${req.method} ${url.pathname}`];
     if (!designer && !route) {
@@ -131,7 +132,7 @@ export function createApi({ world, records, history, visitors, stream }) {
       send(res, 404, { error: 'Nothing here.' });
       return true;
     }
-    if (!allowed(ip)) {
+    if (!allowed(network)) {
       send(res, 429, { error: 'Too many requests from this network. Wait a minute and try again.' }, { 'Retry-After': '60' });
       return true;
     }
@@ -142,7 +143,7 @@ export function createApi({ world, records, history, visitors, stream }) {
         if (!page) throw new HttpError(404, 'Nobody designs under that name yet.');
         send(res, 200, page);
       } else {
-        await route(req, res, { ip, url });
+        await route(req, res, { network, url });
       }
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;

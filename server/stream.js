@@ -9,14 +9,14 @@ const encodeEvent = (e) => ({ kind: e.kind, tier: e.tier, fam: e.fam?.id, c: e.c
  * The live view of the pool, sent as server-sent events. A new viewer gets the whole pool once
  * ("init"), then every viewer gets the same small update ("tick") a few times a second.
  */
-export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
+export function createStream({ world, maxViewers = 500, maxPerNetwork = 20 }) {
   const viewers = new Set();
-  const perAddress = new Map();
+  const perNetwork = new Map();
   let creatureIds = new Set(), foodIds = new Set(), familyIds = new Set(world.families.map((f) => f.id));
   let events = [], lastWatching = -1, lastWeather = world.weather();
 
-  function connect(req, res, ip) {
-    if (viewers.size >= maxViewers || (perAddress.get(ip) ?? 0) >= maxPerAddress) {
+  function connect(req, res, network) {
+    if (viewers.size >= maxViewers || (perNetwork.get(network) ?? 0) >= maxPerNetwork) {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '30' }).end('The pool is busy. Try again soon.');
       return;
     }
@@ -26,14 +26,14 @@ export function createStream({ world, maxViewers = 500, maxPerAddress = 20 }) {
       t: world.time(), w: viewers.size + 1, wx: world.weather(), sc: world.scenery(),
       families: world.families.map(encodeFamily), creatures: world.creatures.map(encodeCreature), food: world.food.map(encodeFood),
     }));
-    const viewer = { res, ip };
+    const viewer = { res };
     viewers.add(viewer);
-    perAddress.set(ip, (perAddress.get(ip) ?? 0) + 1);
+    perNetwork.set(network, (perNetwork.get(network) ?? 0) + 1);
     res.on('close', () => {
       viewers.delete(viewer);
-      const n = perAddress.get(ip) - 1;
-      if (n > 0) perAddress.set(ip, n);
-      else perAddress.delete(ip);
+      const n = perNetwork.get(network) - 1;
+      if (n > 0) perNetwork.set(network, n);
+      else perNetwork.delete(network);
     });
   }
 

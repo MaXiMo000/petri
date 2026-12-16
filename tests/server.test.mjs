@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { startServer, clientAddress } from '../server/app.js';
+import { startServer } from '../server/app.js';
+import { clientAddress, networkOf } from '../server/address.js';
 import { createLimiter } from '../server/limiter.js';
 import { createRecords } from '../server/records.js';
 import { createHistory } from '../server/history.js';
@@ -122,7 +123,41 @@ test('visitor addresses come from the proxy only when it is trusted, and Cloudfl
   assert.equal(clientAddress(req({ 'cf-connecting-ip': '203.0.113.7' }), false), '10.0.0.1');
 });
 
-test('the request limiter counts per address and starts over each window', () => {
+test('limits count IPv4 addresses whole and IPv6 addresses by /64', () => {
+  assert.equal(networkOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(networkOf('::ffff:203.0.113.7'), '203.0.113.7', 'IPv4 on a dual-stack socket');
+  assert.equal(networkOf('::FFFF:CB00:7107'), '203.0.113.7');
+  assert.equal(networkOf('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::/64');
+  assert.equal(networkOf('2001:DB8:1:2::9'), '2001:db8:1:2::/64');
+  assert.equal(networkOf('2001:db8:1:3::1'), '2001:db8:1:3::/64');
+  assert.equal(networkOf('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(networkOf('1::2:3:4:5:192.0.2.1'), '1:0:2:3::/64', 'a dotted ending fills two groups');
+  assert.equal(networkOf('fe80::1%en0'), 'fe80:0:0:0::/64');
+  assert.equal(networkOf('unknown'), 'unknown');
+});
+
+test('one IPv6 /64 cannot take more than its share of the live stream', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  const proxied = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, trustProxy: true, log: quiet });
+  const controller = new AbortController(), open = []; // held, so idle streams are not collected and closed
+  const watch = async (address) => {
+    const res = await fetch(`${proxied.url}/api/stream`, { headers: { 'CF-Connecting-IP': address }, signal: controller.signal });
+    open.push(res);
+    return res.status;
+  };
+  try {
+    const statuses = [];
+    for (let i = 1; i <= 21; i++) statuses.push(await watch(`2001:db8:7:7::${i.toString(16)}`));
+    assert.deepEqual(statuses, [...Array(20).fill(200), 503], 'twenty viewers per network, whichever addresses they use');
+    assert.equal(await watch('2001:db8:7:8::1'), 200, 'the next /64 is another network');
+  } finally {
+    controller.abort();
+    await proxied.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the request limiter counts per network and starts over each window', () => {
   const hit = createLimiter({ limit: 2, windowMs: 1000 });
   assert.deepEqual([hit('a', 0), hit('a', 10), hit('a', 20), hit('b', 30)], [true, true, false, true]);
   assert.equal(hit('a', 1000), true);
