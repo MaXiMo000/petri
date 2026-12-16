@@ -2,6 +2,10 @@
 
 A shared rock pool online where the creatures people design are left to evolve.
 
+**Live at [petri-kz0k.onrender.com](https://petri-kz0k.onrender.com)**
+
+![The live pool on a desktop: inked fish, squid, eels and jellies swim round a rock while the camera follows a banded squid, whose card shows its traits and how its family has changed over 12 generations](docs/pool.jpg)
+
 Design a creature, let it go, and follow its family for as long as it lasts. Each birth copies the parent's genes with small mutations, so families drift away from the original design over the generations, and some die out.
 
 ## Features
@@ -71,7 +75,7 @@ docker build -t petri .
 docker run -d -p 8080:8080 -v petri-data:/data -e TRUST_PROXY=1 -e NODE_ENV=production petri
 ```
 
-On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture. `npm run preview` redraws that picture (`web/preview.jpg`) from the real page in headless Chrome.
+On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture. `npm run preview` redraws that picture (`web/preview.jpg`) and the one at the top of this README from the real page in headless Chrome.
 
 Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` while the server is up, with `"live": false` while it is still replaying.
 
@@ -167,7 +171,9 @@ web/
       hud.js            Population stats and the event chip
       pool-gestures.js  Zoom and pan input on the pool (wheel, drag, pinch, keys)
 scripts/
-  preview.mjs           Redraws the link preview picture from the real page
+  preview.mjs           Redraws the link preview and README pictures from the real page
+docs/
+  pool.jpg              The picture at the top of this README
 tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server
