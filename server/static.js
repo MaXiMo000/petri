@@ -81,7 +81,7 @@ export function createStatic(root) {
     // A hashed URL always has the same content; anything else is checked back each time and usually gets a 304.
     const cache = url.searchParams.get('v') === file.hash ? KEEP : 'no-cache';
     const headers = { 'Content-Type': file.type, 'Cache-Control': cache, ETag: file.etag, Vary: 'Accept-Encoding' };
-    if (req.headers['if-none-match'] === file.etag) {
+    if (req.headers['if-none-match']?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === file.etag)) {
       res.writeHead(304, headers).end();
       return;
     }

@@ -31,7 +31,11 @@ export function createStore(dir) {
     // waits for any save still under way, so two never touch the same file at once.
     save(files) {
       const texts = Object.entries(files).map(([name, value]) => [join(dir, name), JSON.stringify(value)]);
-      const done = queue.then(() => Promise.all(texts.map(([file, text]) => writeWhole(file, text))));
+      const done = queue.then(async () => {
+        // Every write finishes, failed or not, before the next save may touch the same files.
+        const failed = (await Promise.allSettled(texts.map(([file, text]) => writeWhole(file, text)))).find((r) => r.status === 'rejected');
+        if (failed) throw failed.reason;
+      });
       queue = done.catch(() => {}); // a failed save does not hold up the next one
       return done;
     },

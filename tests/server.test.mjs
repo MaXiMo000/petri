@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -52,6 +52,7 @@ test('the page is served with security headers, and only files inside web/', asy
   assert.equal((await get('/%2e%2e/server/app.js')).status, 404);
   const etag = (await get('/src/main.js')).headers.get('etag');
   assert.equal((await fetch(`${app.url}/src/main.js`, { headers: { 'If-None-Match': etag } })).status, 304);
+  assert.equal((await fetch(`${app.url}/src/main.js`, { headers: { 'If-None-Match': `"other", W/${etag}` } })).status, 304, 'as a CDN may send it');
 });
 
 test('files are served under hashed URLs that browsers keep for a year', async () => {
@@ -177,6 +178,9 @@ test('saves are written whole, one at a time, as things were when each began', a
     }
     await store.save({ 'a.json': { n: 6 } });
     assert.deepEqual([store.read('a.json'), readdirSync(dir).sort()], [{ n: 6 }, ['a.json', 'b.json']], 'and does not hold up the next one');
+    mkdirSync(join(dir, 'c.json.tmp')); // c.json cannot be written
+    await assert.rejects(store.save({ 'b.json': [2], 'c.json': [2] }));
+    assert.deepEqual(store.read('b.json'), [2], 'one file failing does not stop the others being written whole');
   } finally {
     chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
