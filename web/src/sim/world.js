@@ -253,7 +253,7 @@ export function createWorld({ onEvent, saved = null }) {
   function personalSpace(c) {
     const h = c.spine[0], b = c.spine[2], f = c.spine[1], rf = c.shape[N], cos = Math.cos(c.heading), sin = Math.sin(c.heading);
     const sx = b.x - h.x, sy = b.y - h.y, sl2 = sx * sx + sy * sy || 1e-9, reach = rf + Math.sqrt(sl2) / 2 + GAP + LOOK;
-    let ax = 0, ay = 0;
+    let ax = 0, ay = 0, deepest = 0;
     space.block = space.px = space.py = 0;
     const gx = cellOf(f.x), gy = cellOf(f.y);
     for (let i = gx - 1; i <= gx + 1; i++) {
@@ -271,7 +271,11 @@ export function createWorld({ onEvent, saved = null }) {
             const touch = rf + ro[k], near = touch + GAP + LOOK;
             if (d2 >= near * near) continue;
             const d = Math.sqrt(d2) || 1e-6;
-            if (d < touch) { space.px += (dx / d) * (touch - d); space.py += (dy / d) * (touch - d); }
+            if (d < touch) {
+              space.px += (dx / d) * (touch - d);
+              space.py += (dy / d) * (touch - d);
+              deepest = Math.max(deepest, touch - d);
+            }
             const ahead = -(dx * cos + dy * sin) / d; // 1 when the point is straight ahead, -1 behind
             if (ahead < -0.2) continue;
             const w = Math.min(1, (near - d) / (GAP + LOOK));
@@ -284,6 +288,9 @@ export function createWorld({ onEvent, saved = null }) {
     }
     space.strength = Math.min(1, Math.hypot(ax, ay));
     space.turn = Math.atan2(ay, ax);
+    // Many points of a crowd can touch at once; the push still moves c no further than its deepest contact.
+    const push = Math.hypot(space.px, space.py);
+    if (push > deepest) { space.px *= deepest / push; space.py *= deepest / push; }
   }
 
   function step(c, dt) {
