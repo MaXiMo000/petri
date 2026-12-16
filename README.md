@@ -81,7 +81,7 @@ Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` wh
 npm test
 ```
 
-The tests cover the simulation (personal space, room for more families, hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back, limits per network, restarts that replay downtime in the background, and saves.
+The tests cover the simulation (personal space, room for more families, hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back, limits per network, restarts that replay downtime in the background, and saves. The drawing code is checked for making no gradients or color strings once the first frame is done.
 
 ```bash
 npm run test:browser
@@ -171,6 +171,7 @@ scripts/
 tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server
+  render.test.mjs       Drawing checks: after the first frame, none makes gradients or color strings
   browser.mjs           Smoke test of the page in headless Chrome
   chrome.mjs            Starts headless Chrome and drives it over the DevTools protocol
 .github/                CI workflow and Dependabot settings
