@@ -81,6 +81,14 @@ npm test
 
 The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back and restarts.
 
+```bash
+npm run test:browser
+```
+
+A smoke test of the real page in headless Chrome: it joins the pool, checks that the water and creatures are drawn, releases a design and follows it, and fails on any console error or blocked request. It uses the Chrome or Chromium already installed (set `CHROME_PATH` if it is somewhere unusual) and downloads nothing.
+
+GitHub Actions runs both on every push and pull request, builds the Docker image, starts it and checks its security headers.
+
 ## Project layout
 
 ```
@@ -157,7 +165,10 @@ web/
 tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server
-Dockerfile              Production image
+  browser.mjs           Smoke test of the page in headless Chrome
+  chrome.mjs            Starts headless Chrome and drives it over the DevTools protocol
+.github/                CI workflow and Dependabot settings
+Dockerfile              Production image, base image pinned by digest
 render.yaml             Render Blueprint
 ```
 
