@@ -68,7 +68,7 @@ test('eels, squid and habits are described in plain words', () => {
 
 test('in a crowded pool only small families still breed', () => {
   const world = createWorld({ onEvent() {} });
-  while (world.creatures.length < MAX_CREATURES - 1) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  while (world.creatures.length < world.capacity()) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
   const ready = (c) => Object.assign(c, { energy: 1.5, repro: 0, age: 2 * DAY });
   const lone = ready(world.creatures.at(-1));
   const big = world.families.find((f) => f.alive >= 5);
@@ -77,6 +77,28 @@ test('in a crowded pool only small families still breed', () => {
   world.simulate(0.01);
   assert.equal(lone.fam.alive, 2, 'a lone founder breeds past the usual cap');
   assert.ok(elder.fam.alive <= bigBefore, 'a big family waits for room');
+});
+
+test('a pool shared by more families makes room for more creatures', () => {
+  const world = createWorld({ onEvent() {} });
+  const quiet = world.capacity();
+  for (let i = 0; i < 12; i++) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  assert.ok(world.capacity() > quiet, `${world.capacity()} is not more than ${quiet}`);
+});
+
+test('a brim-full pool still takes every newcomer: the oldest of its biggest family leaves', () => {
+  const news = [], world = createWorld({ onEvent: (e) => news.push(e) });
+  while (world.creatures.length < MAX_CREATURES) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  const biggest = world.families.reduce((a, b) => (b.alive > a.alive ? b : a));
+  const oldest = world.creatures.filter((c) => c.fam === biggest).reduce((a, b) => (b.age > a.age ? b : a));
+  const size = biggest.alive;
+  assert.ok(world.release(randomGenome(), '@ada', 'Halox', 'adae'), 'the newcomer is not turned away');
+  assert.deepEqual([oldest.alive, biggest.alive, world.creatures.length], [false, size - 1, MAX_CREATURES]);
+  assert.match(news.at(-2).parts.at(-1), /drifted out of the pool/);
+
+  // Only when every family is down to its last member and none are wild is there nobody to make room.
+  for (const c of world.creatures) Object.assign(c.fam, { by: '@juno', alive: 1 });
+  assert.equal(world.release(randomGenome(), '@kai', 'Halox', 'kaii'), null);
 });
 
 test('hunters catch small creatures from big families, never from a family just starting out', () => {
