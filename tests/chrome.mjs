@@ -97,7 +97,7 @@ export async function launch({ width = 1280, height = 800, scale = 1 } = {}) {
       ws.close();
       proc.kill();
       await new Promise((resolve) => (proc.exitCode === null ? proc.once('exit', resolve) : resolve()));
-      rmSync(profile, { recursive: true, force: true });
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); // its helper processes can still be writing for a moment
     },
   };
 }
