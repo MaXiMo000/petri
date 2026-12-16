@@ -72,10 +72,11 @@ export async function launch({ width = 1280, height = 800, scale = 1 } = {}) {
   return {
     problems,
     evaluate,
+    // Resolves once the new page has loaded; a change of #fragment alone loads none.
     async goto(url) {
       const loaded = new Promise((resolve) => handlers.set('Page.loadEventFired', resolve));
-      await send('Page.navigate', { url });
-      await loaded;
+      const { loaderId } = await send('Page.navigate', { url });
+      if (loaderId) await loaded;
     },
     // Resolves once `expression` is truthy in the page, checking every 100 ms.
     async waitFor(expression, timeout = 15_000) {
