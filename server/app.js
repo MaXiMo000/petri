@@ -128,7 +128,12 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
   await new Promise((resolve) => server.listen(port, host, resolve));
   const { port: bound } = server.address();
   log(`${world.restored ? 'Restored the pool' : 'Started a new pool'}; Petri is running at http://localhost:${bound}`);
-  const ready = (away ? catchUp() : Promise.resolve()).then(() => { if (!stopping) goLive(); });
+  const ready = (away ? catchUp() : Promise.resolve())
+    .catch((err) => {
+      behind = 0; // not left owing, or every restart would try again
+      console.error('Replaying the downtime failed; the pool carries on from where it got to.', err);
+    })
+    .then(() => { if (!stopping) goLive(); });
 
   return {
     url: `http://127.0.0.1:${bound}`,

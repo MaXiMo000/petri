@@ -21,12 +21,12 @@ function entry(body, type) {
 
 // The modules a page script loads: it and everything it imports, followed through `from '...'`.
 function modulesFrom(files, start) {
-  const found = new Set(), todo = [start];
-  while (todo.length) {
-    const url = todo.pop();
+  const found = new Set(), queue = [start];
+  while (queue.length) {
+    const url = queue.pop();
     if (found.has(url) || !files.has(url)) continue;
     found.add(url);
-    for (const [, , path] of files.get(url).body.toString().matchAll(/\bfrom\s*(['"])(\.{1,2}\/[^'"]+)\1/g)) todo.push(new URL(path, `http://page${url}`).pathname);
+    for (const [, , path] of files.get(url).body.toString().matchAll(/\bfrom\s*(['"])(\.{1,2}\/[^'"]+)\1/g)) queue.push(new URL(path, `http://page${url}`).pathname);
   }
   return [...found].sort();
 }
