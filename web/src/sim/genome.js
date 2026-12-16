@@ -42,6 +42,23 @@ const EYES = ['', 'one eye', 'two eyes', 'three eyes'];
 
 export const tentacleCount = (g) => 4 + 2 * g.fins;
 
+// The shape of each body form, shared by the simulation (so bodies keep clear of each other)
+// and the renderer. A jelly is a round bell around its second spine point, trailing tentacles.
+export const bellRadius = (g) => g.len * (0.14 + g.girth * 0.42);
+const profile = (f) => Array.from({ length: SPINE_POINTS }, (_, i) => f(i / (SPINE_POINTS - 1)));
+// Body half-width along the spine, as a share of len * girth / 2, by form. A jelly is a round bell.
+export const PROFILES = [
+  // Fish: rounded head, widest a third of the way back, tapering tail.
+  profile((u) => Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.55) * (1 - 0.5 * u)),
+  // Ray: a broad disc of wings in front of a thin tail.
+  profile((u) => Math.max(1.9 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, 0.06 + (0.94 * u) / 0.6))), 0.8), 0.16 * (1 - u))),
+  null,
+  // Eel: a long, even ribbon.
+  profile((u) => 0.55 * Math.pow(Math.sin(Math.PI * (0.03 + 0.97 * u)), 0.3) * (1 - 0.55 * u)),
+  // Squid: a pointed mantle in front, a narrower head, then a bundle of arms (drawn by addArms).
+  profile((u) => (u < 0.5 ? Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, (u + 0.04) / 0.44)), 0.8) : u < 0.7 ? 0.62 : 0.03 + (0.12 * (1 - u)) / 0.3)),
+];
+
 export function sanitizeGenome(raw) {
   const g = raw && typeof raw === 'object' ? raw : {};
   const num = (v, [lo, hi]) => clamp(Number.isFinite(+v) ? +v : lo, lo, hi);

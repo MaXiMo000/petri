@@ -1,5 +1,5 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, RAY, JELLY, EEL, SQUID, hasTail, tentacleCount } from '../sim/genome.js';
+import { SPINE_POINTS as N, RAY, JELLY, EEL, SQUID, PROFILES, bellRadius, hasTail, tentacleCount } from '../sim/genome.js';
 import { jellyPulse } from '../sim/world.js';
 
 // Fins by form (jellies have none): where each pair sits along the spine for 0 to 3 pairs, their
@@ -12,22 +12,7 @@ const FINS = [
   { at: [[], [1], [1, 2], [1, 2, 3]], len: 0.12, width: 0.035, out: 0.7 }, // eel: just behind the head
   { at: [[], [1], [1], [1]], len: 0.05, grow: 0.06, width: 0.035, out: 0.9 }, // squid
 ];
-const profile = (f) => Array.from({ length: N }, (_, i) => f(i / (N - 1)));
-// Body half-width along the spine, as a share of len * girth / 2, by form. A jelly is a round bell.
-const PROFILES = [
-  // Fish: rounded head, widest a third of the way back, tapering tail.
-  profile((u) => Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.55) * (1 - 0.5 * u)),
-  // Ray: a broad disc of wings in front of a thin tail.
-  profile((u) => Math.max(1.9 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, 0.06 + (0.94 * u) / 0.6))), 0.8), 0.16 * (1 - u))),
-  null,
-  // Eel: a long, even ribbon.
-  profile((u) => 0.55 * Math.pow(Math.sin(Math.PI * (0.03 + 0.97 * u)), 0.3) * (1 - 0.55 * u)),
-  // Squid: a pointed mantle in front, a narrower head, then a bundle of arms (drawn by addArms).
-  profile((u) => (u < 0.5 ? Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, (u + 0.04) / 0.44)), 0.8) : u < 0.7 ? 0.62 : 0.03 + (0.12 * (1 - u)) / 0.3)),
-];
 const SQUID_HEAD = 5; // spine sample where a squid's mantle ends and its eyes sit
-
-export const bellRadius = (g) => g.len * (0.14 + g.girth * 0.42);
 
 /**
  * Fills c.S (spine samples with normals, forward vectors and widths) and c.O (outline points)

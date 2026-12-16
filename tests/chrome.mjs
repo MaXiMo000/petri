@@ -19,6 +19,7 @@ export const chromePath = [
  * included) are collected in `problems`.
  */
 export async function launch({ width = 1280, height = 800, scale = 1 } = {}) {
+  const view = { width, height };
   const profile = mkdtempSync(join(tmpdir(), 'petri-chrome-'));
   const proc = spawn(chromePath, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
@@ -83,9 +84,14 @@ export async function launch({ width = 1280, height = 800, scale = 1 } = {}) {
       }
       throw new Error(`Timed out waiting for ${expression}`);
     },
-    resize: (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false }),
-    async screenshot(format = 'jpeg', quality = 90) {
-      return Buffer.from((await send('Page.captureScreenshot', { format, quality })).data, 'base64');
+    resize(w, h) {
+      Object.assign(view, { width: w, height: h });
+      return send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false });
+    },
+    // The whole viewport, shrunk by `shrink` (0.5 gives an image half as wide).
+    async screenshot({ format = 'jpeg', quality = 90, shrink = 1 } = {}) {
+      const clip = { x: 0, y: 0, ...view, scale: shrink };
+      return Buffer.from((await send('Page.captureScreenshot', { format, quality, clip })).data, 'base64');
     },
     async close() {
       ws.close();

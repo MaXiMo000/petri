@@ -1,19 +1,19 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, HUNTS, hasTail, colorIndex } from '../sim/genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, HUNTS, bellRadius, hasTail, colorIndex } from '../sim/genome.js';
 import {
-  bellRadius, addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
+  addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
   addFeelers, addFangs, addBands, addBones, addSpots, addEyes, addStars,
 } from './body.js';
 
 // Order matches the genome's color index.
 export const PALETTE = [
-  { name: 'Marigold', rgb: [242, 165, 65] },
-  { name: 'Coral pink', rgb: [233, 103, 125] },
-  { name: 'Violet', rgb: [142, 108, 196] },
-  { name: 'Shell', rgb: [245, 230, 190] },
-  { name: 'Lagoon', rgb: [70, 160, 160] },
-  { name: 'Ember', rgb: [214, 72, 58] },
-  { name: 'Kelp', rgb: [126, 168, 84] },
+  { name: 'Ochre', rgb: [219, 162, 77] },
+  { name: 'Rose', rgb: [211, 131, 141] },
+  { name: 'Heather', rgb: [151, 129, 177] },
+  { name: 'Shell', rgb: [239, 228, 201] },
+  { name: 'Slate blue', rgb: [80, 120, 155] },
+  { name: 'Rust', rgb: [176, 90, 59] },
+  { name: 'Moss', rgb: [164, 179, 107] },
 ];
 
 const EDGE = '#1C2A29';
@@ -71,7 +71,7 @@ function bodyFill(ctx, c, look) {
     grad.addColorStop(1, '#B9852A');
   } else {
     const hue = (c.phase * 9) % 360;
-    for (let k = 0; k <= 3; k++) grad.addColorStop(k / 3, `hsl(${(hue + k * 70) % 360} 64% 64%)`);
+    for (let k = 0; k <= 3; k++) grad.addColorStop(k / 3, `hsl(${(hue + k * 70) % 360} 46% 66%)`);
   }
   return grad;
 }

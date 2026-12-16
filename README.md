@@ -8,6 +8,7 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 
 - **One shared pool**: the pool runs on the server around the clock, and everyone who opens the page watches the same creatures live. Releases, births, deaths and treat drops show up for everyone within a quarter of a second.
 - **Five body types**: fish, rays with rippling wings, jellies that pulse along trailing tentacles, eels that ripple their whole length, and squid that jet mantle-first with their arms trailing behind.
+- **Room to swim**: every creature keeps a little water around it. It turns away from a body just ahead, slows if one is in its way and eases off any it bumps, so crowds gather round food and schools swim together without passing through each other.
 - **Habits**: a creature roams the pool, swims in a school with its family (saving energy in their wake), or lurks in place and burns little while it waits for food to drift by.
 - **Hunters**: a designed or wild creature can hunt as well as graze. It catches creatures much smaller than itself, only from families big enough to spare one, and burns more energy the more hunters share the pool. Prey flee when they see a hunter coming.
 - **Hybrids**: now and then two creatures of the same body type from different families have a hybrid young. It blends its parents' genes, takes half of each genus name, and counts for both designers. Like mules, hybrids do not cross again; they only breed within their own family.
@@ -69,7 +70,7 @@ docker build -t petri .
 docker run -d -p 8080:8080 -v petri-data:/data -e TRUST_PROXY=1 -e NODE_ENV=production petri
 ```
 
-On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture.
+On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture. `npm run preview` redraws that picture (`web/preview.jpg`) from the real page in headless Chrome.
 
 Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` while the server is up.
 
@@ -124,7 +125,7 @@ web/
     storage.js          Reading and writing saved data in the browser
     sound.js            Ambient water sound and bubbles (Web Audio), off by default
     sim/                The simulation, shared by the server and the page
-      genome.js         Genes, body types, their limits, mutation and plain-language descriptions
+      genome.js         Genes, body types and their shapes, limits, mutation and plain-language descriptions
       traits.js         Rare traits, rarity tiers and how traits are inherited
       treats.js         Daily treats: allowance, the food they drop and their names
       names.js          Designer handles, Latin-style creature names and hybrid names
@@ -132,7 +133,7 @@ web/
       scenery.js        Rocks and kelp beds: placing, checking and colliding with them
       challenges.js     The weekly challenges, their weeks and standings
       badges.js         Designer badges and what earns each one
-      world.js          The pool simulation: movement, hunting, food, births, hybrids, night, weather, saving
+      world.js          The pool simulation: movement, personal space, hunting, food, births, hybrids, night, weather, saving
       wire.js           The live stream's message format, for both ends
     live/
       connection.js     The live stream and API calls, with reconnecting
@@ -163,6 +164,8 @@ web/
       families.js       Your families in the side panel
       hud.js            Population stats and the event chip
       pool-gestures.js  Zoom and pan input on the pool (wheel, drag, pinch, keys)
+scripts/
+  preview.mjs           Redraws the link preview picture from the real page
 tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server
