@@ -1,4 +1,4 @@
-/* Pool records, designer pages and the designer key: lists of families and designers on sand. */
+/* Pool records, designer pages, while you were away and the designer key: lists of families and designers on sand. */
 
 .records-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-5); margin-top: var(--space-5); }
 .rec-title { margin: 0 0 var(--space-3); font-size: var(--text-base); font-weight: 700; letter-spacing: -0.01em; }
@@ -48,6 +48,8 @@
 }
 .fam .tier { flex: none; }
 .modal .fam-return { color: var(--ink); }
+.away-list { margin-top: var(--space-4); }
+.away-story { grid-column: 1 / -1; margin: var(--space-3) 0 var(--space-2) var(--space-5); font-size: var(--text-sm); }
 .modal .fam-note { color: var(--error); }
 
 .profile-traits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }

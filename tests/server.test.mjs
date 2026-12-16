@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
-import { startServer, clientAddress } from '../server/app.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { startServer } from '../server/app.js';
+import { clientAddress, networkOf } from '../server/address.js';
 import { createLimiter } from '../server/limiter.js';
 import { createRecords } from '../server/records.js';
 import { createHistory } from '../server/history.js';
+import { createStore } from '../server/store.js';
+import { createWorld } from '../web/src/sim/world.js';
 import { hashKey } from '../server/visitors.js';
 import { randomGenome } from '../web/src/sim/genome.js';
 import { challengeOf, weekOf, weekEnd } from '../web/src/sim/challenges.js';
@@ -30,27 +33,51 @@ const post = (path, body, k) => fetch(app.url + path, {
 });
 const release = (k, handle) => post('/api/release', { genome: randomGenome(), handle, genus: 'Halox' }, k);
 
+// Reads a live stream up to the end of its first "init" frame. Returns all of it and the pool it sent.
+async function readInit(res) {
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let text = '';
+  for (let at = -1; at < 0 || !text.includes('\n\n', at); at = text.indexOf('event: init')) text += decoder.decode((await reader.read()).value, { stream: true });
+  return { text, init: JSON.parse(text.split('event: init\ndata: ')[1].split('\n')[0]) };
+}
+
 test('the page is served with security headers, and only files inside web/', async () => {
   const res = await get('/');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.doesNotMatch(res.headers.get('content-security-policy'), /https?:/, 'nothing is loaded from other sites');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.match(await res.text(), /<title>Petri<\/title>/);
   assert.equal((await get('/../package.json')).status, 404);
   assert.equal((await get('/%2e%2e/server/app.js')).status, 404);
   const etag = (await get('/src/main.js')).headers.get('etag');
   assert.equal((await fetch(`${app.url}/src/main.js`, { headers: { 'If-None-Match': etag } })).status, 304);
+  assert.equal((await fetch(`${app.url}/src/main.js`, { headers: { 'If-None-Match': `"other", W/${etag}` } })).status, 304, 'as a CDN may send it');
+});
+
+test('files are served under hashed URLs that browsers keep for a year', async () => {
+  const res = await get('/'), html = await res.text();
+  assert.equal(res.headers.get('cache-control'), 'no-cache', 'the page itself is checked on every visit');
+  const map = html.match(/<script type="importmap">(.+?)<\/script>/)[1];
+  assert.ok(res.headers.get('content-security-policy').includes(`'sha256-${createHash('sha256').update(map).digest('base64')}'`), 'the CSP allows the import map by its hash, and nothing else inline');
+  const { imports } = JSON.parse(map);
+  assert.match(imports['/src/util.js'], /^\/src\/util\.js\?v=[\w-]{16}$/);
+  assert.ok(!('/src/sim/challenges.js' in imports), 'only modules the page loads');
+  assert.match(html, /<link rel="modulepreload" href="\/src\/util\.js\?v=[\w-]{16}">/);
+  assert.match(html, /<link rel="stylesheet" href="\/styles\/app\.css\?v=[\w-]{16}">/);
+  assert.match(html, /<script type="module" src="\/src\/main\.js\?v=[\w-]{16}">/);
+  const hashed = await get(imports['/src/util.js']);
+  assert.equal(hashed.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.equal(await hashed.text(), await (await get('/src/util.js')).text());
+  assert.equal((await get('/src/util.js?v=old')).headers.get('cache-control'), 'no-cache', 'a stale hash is not kept');
 });
 
 test('the live stream starts with the whole pool', async () => {
   const controller = new AbortController();
   const res = await fetch(`${app.url}/api/stream`, { signal: controller.signal });
   assert.match(res.headers.get('content-type'), /text\/event-stream/);
-  const reader = res.body.getReader();
-  let text = '';
-  while (!text.includes('\n\n', text.indexOf('event: init'))) text += new TextDecoder().decode((await reader.read()).value);
+  const { init } = await readInit(res);
   controller.abort();
-  const init = JSON.parse(text.split('event: init\ndata: ')[1].split('\n')[0]);
   assert.ok(init.creatures.length > 0 && init.families.length > 0);
   assert.ok(init.creatures.every((c) => init.families.some((f) => f.id === c.f)));
 });
@@ -108,6 +135,58 @@ test('records, family lookups and names survive a restart', async () => {
   assert.equal((await release(key(), 'orso')).status, 409, 'the name is still taken after the restart');
 });
 
+test('a restarted server answers at once and replays its downtime in the background', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  const pool = createWorld({ onEvent() {} });
+  writeFileSync(join(dir, 'pool.json'), JSON.stringify(pool.snapshot(Date.now() - 900_000))); // down for 15 minutes
+  const restarted = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, log: quiet });
+  const controller = new AbortController();
+  const health = async () => (await fetch(`${restarted.url}/health`)).json();
+  try {
+    assert.equal((await health()).live, false, 'it listens before the replay is done');
+    const release = await fetch(`${restarted.url}/api/release`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Petri-Key': key() }, body: JSON.stringify({ genome: randomGenome(), handle: 'ada' }),
+    });
+    assert.equal(release.status, 503, 'nothing is added to a pool that is still catching up');
+    const { text, init } = await readInit(await fetch(`${restarted.url}/api/stream`, { signal: controller.signal }));
+    assert.ok(text.startsWith('retry: 3000\n\nevent: wait\n'), 'a viewer is told to wait, then gets the pool');
+    assert.ok(init.t >= pool.time() + 899, 'the pool lived through the time the server was down');
+    await restarted.ready;
+    assert.equal((await health()).live, true);
+  } finally {
+    controller.abort();
+    await restarted.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saves are written whole, one at a time, as things were when each began', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  try {
+    const store = createStore(dir), value = { n: 1 };
+    const first = store.save({ 'a.json': value, 'b.json': [1] });
+    value.n = 2;
+    await first;
+    assert.deepEqual(store.read('a.json'), { n: 1 }, 'a change after saving began is not in that save');
+    await Promise.all([store.save({ 'a.json': { n: 3 } }), store.save({ 'a.json': { n: 4 } })]);
+    assert.deepEqual(store.read('a.json'), { n: 4 }, 'the later of two saves wins');
+    if (process.getuid?.() !== 0) { // permissions do not stop root
+      chmodSync(dir, 0o500);
+      await assert.rejects(store.save({ 'a.json': { n: 5 } }));
+      chmodSync(dir, 0o700);
+      assert.deepEqual(store.read('a.json'), { n: 4 }, 'a failed save leaves the last good file');
+    }
+    await store.save({ 'a.json': { n: 6 } });
+    assert.deepEqual([store.read('a.json'), readdirSync(dir).sort()], [{ n: 6 }, ['a.json', 'b.json']], 'and does not hold up the next one');
+    mkdirSync(join(dir, 'c.json.tmp')); // c.json cannot be written
+    await assert.rejects(store.save({ 'b.json': [2], 'c.json': [2] }));
+    assert.deepEqual(store.read('b.json'), [2], 'one file failing does not stop the others being written whole');
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the name filter blocks offensive names but not ordinary words that contain them', () => {
   assert.ok(isBlocked('Sh1t'));
   assert.ok(isBlocked('anal'));
@@ -122,7 +201,41 @@ test('visitor addresses come from the proxy only when it is trusted, and Cloudfl
   assert.equal(clientAddress(req({ 'cf-connecting-ip': '203.0.113.7' }), false), '10.0.0.1');
 });
 
-test('the request limiter counts per address and starts over each window', () => {
+test('limits count IPv4 addresses whole and IPv6 addresses by /64', () => {
+  assert.equal(networkOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(networkOf('::ffff:203.0.113.7'), '203.0.113.7', 'IPv4 on a dual-stack socket');
+  assert.equal(networkOf('::FFFF:CB00:7107'), '203.0.113.7');
+  assert.equal(networkOf('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::/64');
+  assert.equal(networkOf('2001:DB8:1:2::9'), '2001:db8:1:2::/64');
+  assert.equal(networkOf('2001:db8:1:3::1'), '2001:db8:1:3::/64');
+  assert.equal(networkOf('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(networkOf('1::2:3:4:5:192.0.2.1'), '1:0:2:3::/64', 'a dotted ending fills two groups');
+  assert.equal(networkOf('fe80::1%en0'), 'fe80:0:0:0::/64');
+  assert.equal(networkOf('unknown'), 'unknown');
+});
+
+test('one IPv6 /64 cannot take more than its share of the live stream', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  const proxied = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, trustProxy: true, log: quiet });
+  const controller = new AbortController(), open = []; // held, so idle streams are not collected and closed
+  const watch = async (address) => {
+    const res = await fetch(`${proxied.url}/api/stream`, { headers: { 'CF-Connecting-IP': address }, signal: controller.signal });
+    open.push(res);
+    return res.status;
+  };
+  try {
+    const statuses = [];
+    for (let i = 1; i <= 21; i++) statuses.push(await watch(`2001:db8:7:7::${i.toString(16)}`));
+    assert.deepEqual(statuses, [...Array(20).fill(200), 503], 'twenty viewers per network, whichever addresses they use');
+    assert.equal(await watch('2001:db8:7:8::1'), 200, 'the next /64 is another network');
+  } finally {
+    controller.abort();
+    await proxied.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the request limiter counts per network and starts over each window', () => {
   const hit = createLimiter({ limit: 2, windowMs: 1000 });
   assert.deepEqual([hit('a', 0), hit('a', 10), hit('a', 20), hit('b', 30)], [true, true, false, true]);
   assert.equal(hit('a', 1000), true);

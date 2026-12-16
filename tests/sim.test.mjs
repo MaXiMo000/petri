@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { LIMITS, sanitizeGenome, randomGenome, mutate, cross, describe, drift, JELLY, EEL, SQUID, SCHOOLS, LURKS, HUNTS } = await import('../web/src/sim/genome.js');
+const { LIMITS, sanitizeGenome, randomGenome, mutate, cross, describe, drift, bellRadius, JELLY, EEL, SQUID, SCHOOLS, LURKS, HUNTS } = await import('../web/src/sim/genome.js');
 const { TRAITS, knownTraits, cleanTraits, inheritTraits, rarityOf } = await import('../web/src/sim/traits.js');
 const { cleanName, epithet, hybridGenus } = await import('../web/src/sim/names.js');
 const { createWorld, makeSpine, DAY, POOL_RADIUS, MAX_CREATURES } = await import('../web/src/sim/world.js');
@@ -68,7 +68,7 @@ test('eels, squid and habits are described in plain words', () => {
 
 test('in a crowded pool only small families still breed', () => {
   const world = createWorld({ onEvent() {} });
-  while (world.creatures.length < MAX_CREATURES - 1) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  while (world.creatures.length < world.capacity()) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
   const ready = (c) => Object.assign(c, { energy: 1.5, repro: 0, age: 2 * DAY });
   const lone = ready(world.creatures.at(-1));
   const big = world.families.find((f) => f.alive >= 5);
@@ -77,6 +77,28 @@ test('in a crowded pool only small families still breed', () => {
   world.simulate(0.01);
   assert.equal(lone.fam.alive, 2, 'a lone founder breeds past the usual cap');
   assert.ok(elder.fam.alive <= bigBefore, 'a big family waits for room');
+});
+
+test('a pool shared by more families makes room for more creatures', () => {
+  const world = createWorld({ onEvent() {} });
+  const quiet = world.capacity();
+  for (let i = 0; i < 12; i++) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  assert.ok(world.capacity() > quiet, `${world.capacity()} is not more than ${quiet}`);
+});
+
+test('a brim-full pool still takes every newcomer: the oldest of its biggest family leaves', () => {
+  const news = [], world = createWorld({ onEvent: (e) => news.push(e) });
+  while (world.creatures.length < MAX_CREATURES) world.release(randomGenome(), '@juno', 'Halox', 'junoi');
+  const biggest = world.families.reduce((a, b) => (b.alive > a.alive ? b : a));
+  const oldest = world.creatures.filter((c) => c.fam === biggest).reduce((a, b) => (b.age > a.age ? b : a));
+  const size = biggest.alive;
+  assert.ok(world.release(randomGenome(), '@ada', 'Halox', 'adae'), 'the newcomer is not turned away');
+  assert.deepEqual([oldest.alive, biggest.alive, world.creatures.length], [false, size - 1, MAX_CREATURES]);
+  assert.match(news.at(-2).parts.at(-1), /drifted out of the pool/);
+
+  // Only when every family is down to its last member and none are wild is there nobody to make room.
+  for (const c of world.creatures) Object.assign(c.fam, { by: '@juno', alive: 1 });
+  assert.equal(world.release(randomGenome(), '@kai', 'Halox', 'kaii'), null);
 });
 
 test('hunters catch small creatures from big families, never from a family just starting out', () => {
@@ -140,6 +162,29 @@ test('a card tells how far a creature has drifted from its first ancestor', () =
   const first = sanitizeGenome({ ...randomGenome(), form: 0, len: 30, eyes: 1, traits: [] });
   assert.equal(drift(first, first, 1), 'The family 1 generation ago, much the same.');
   assert.equal(drift(first, { ...first, len: 40, eyes: 3 }, 1204), 'The family 1,204 generations ago. Since then: a longer body and three eyes.');
+});
+
+test('creatures keep clear of each other instead of swimming through one another', async () => {
+  const { computeBody } = await import('../web/src/render/body.js');
+  // Each body as drawn: circles along its spine, or a jelly's bell.
+  const circles = (c) => {
+    computeBody(c);
+    return c.g.form === JELLY ? [{ ...c.S[1], w: bellRadius(c.g) }] : c.S;
+  };
+  const world = createWorld({ onEvent() {} });
+  for (let t = 0; t < 60; t += 0.05) world.simulate(0.05);
+  let seen = 0, overlapping = 0;
+  for (let sample = 0; sample < 30; sample++) {
+    for (let t = 0; t < 3; t += 0.05) world.simulate(0.05);
+    const bodies = world.creatures.map(circles), hit = new Set();
+    bodies.forEach((a, i) => bodies.forEach((b, j) => {
+      // Touching edges is fine; one body well inside another is not.
+      if (j > i && a.some((p) => b.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < p.w + q.w - 1.5))) hit.add(i).add(j);
+    }));
+    seen += bodies.length;
+    overlapping += hit.size;
+  }
+  assert.ok(overlapping / seen < 0.05, `${((100 * overlapping) / seen).toFixed(1)}% of creatures overlap another`);
 });
 
 test('the pool runs ten simulated minutes without breaking', () => {

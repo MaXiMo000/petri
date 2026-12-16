@@ -15,6 +15,7 @@ import { createChallenge } from './ui/challenge.js';
 import { createHistoryChart } from './ui/history-chart.js';
 import { createProfile } from './ui/profile.js';
 import { createKeySheet } from './ui/key.js';
+import { createAway } from './ui/away.js';
 import { createPoolGestures } from './ui/pool-gestures.js';
 import { load, NAME_KEY } from './storage.js';
 import { createSound } from './sound.js';
@@ -24,6 +25,7 @@ const pool = $('pool'), canvas = $('pool-creatures'), pickButton = $('pick');
 const verb = matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
 const STATUS = {
   connecting: 'Joining the pool…',
+  waking: (done) => `The pool is catching up on the time it was offline… ${Math.round(done * 100)}%`,
   reconnecting: 'Lost the connection to the pool. Reconnecting…',
   offline: 'The pool cannot be reached right now. Trying again soon.',
 };
@@ -65,9 +67,10 @@ const connection = createConnection({
     }
   },
   onTick: (msg) => world.tick(msg),
-  onStatus(status) {
+  onStatus(status, done) {
+    const text = STATUS[status];
     $('status').hidden = status === 'live';
-    $('status').textContent = STATUS[status] ?? '';
+    $('status').textContent = typeof text === 'function' ? text(done) : text ?? '';
   },
 });
 const call = connection.call;
@@ -105,9 +108,13 @@ const card = createCard({
   onProfile: (by) => profile.open(by),
   onDesign: (g) => designer.open(g),
 });
+const away = createAway({ dialog: $('away'), openButton: $('away-open'), onWatchFamily: watchFamily, onReturn: bringBack });
 families = createFamilies({
   root: $('mine'), list: $('mine-list'), mine, pool: world, call, onWatch: watch,
-  onAway: (parts) => hud.onEvent({ kind: 'away', parts }),
+  onAway(parts, news) {
+    away.show(news);
+    hud.onEvent({ kind: 'away', parts, action: { label: 'See what happened', run: away.open } });
+  },
   onReturn: bringBack,
 });
 const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), call, onChoose: startDrop });
@@ -126,7 +133,7 @@ const designer = createDesigner({
 
 // Marks a family this browser just released or brought back as its own, and watches it arrive.
 function claim({ family, creature, genus, species, hue }) {
-  mine.add({ id: family, genus, species, hue });
+  mine.add({ id: family, genus, species, hue }, world.day());
   world.claim(family);
   pendingWatch = creature;
 }

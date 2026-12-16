@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createWorld } from '../web/src/sim/world.js';
 import { TICK } from '../web/src/sim/wire.js';
@@ -10,33 +9,29 @@ import { createHistory } from './history.js';
 import { createStream } from './stream.js';
 import { createApi } from './api.js';
 import { createStatic } from './static.js';
+import { clientAddress, networkOf } from './address.js';
 
 const WEB_ROOT = fileURLToPath(new URL('../web', import.meta.url));
 const STEP = 0.05;          // seconds of pool time per simulation step
 const SAVE_EVERY = 30_000;  // ms
 const CATCH_UP = 3600;      // at most this many seconds of pool life are replayed after the server was down
+const CATCH_UP_STEP = 0.1;  // seconds of pool time per step while replaying
+const SLICE = 25;           // ms of replaying between chances to answer requests
+const REPORT_EVERY = 500;   // ms between progress reports to viewers waiting on a replay
 
-const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+// inlineScripts allows the page's import map, which the static server writes.
+const csp = (inlineScripts) => [
+  "default-src 'self'", `script-src 'self' ${inlineScripts}`, "style-src 'self'", "font-src 'self'",
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
 
-// Behind a proxy the socket address is the proxy's. Cloudflare (in front of Render) replaces
-// CF-Connecting-IP with the real visitor on every request; otherwise the last X-Forwarded-For
-// entry is the one the proxy added, and earlier ones can be made up.
-export function clientAddress(req, trustProxy) {
-  if (trustProxy) {
-    const cloudflare = req.headers['cf-connecting-ip'];
-    if (typeof cloudflare === 'string' && isIP(cloudflare.trim())) return cloudflare.trim();
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) return forwarded.split(',').at(-1).trim();
-  }
-  return req.socket.remoteAddress ?? 'unknown';
-}
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * Runs the shared pool and serves it: the page, the live stream and the API. The pool, its
  * records and visitor limits are saved to dataDir now and then and when the server stops.
+ * It answers as soon as it listens; a restored pool first replays the time the server was down,
+ * a slice at a time, and `ready` settles once it is live.
  */
 export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trustProxy = false, production = false, log = console.log } = {}) {
   const store = createStore(dataDir);
@@ -52,36 +47,24 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
   });
   records = createRecords(store.read('records.json'), (id) => world.families.find((f) => f.id === id)?.alive ?? 0);
   const history = createHistory(store.read('history.json'));
-
-  // Replay the time the server was down, so the pool did not simply stop.
-  if (world.restored && typeof saved.savedAt === 'number') {
-    const away = Math.min(Math.max(0, (Date.now() - saved.savedAt) / 1000), CATCH_UP);
-    for (let t = 0; t < away; t += 0.1) {
-      world.simulate(0.1);
-      history.observe(world.families, world.day());
-    }
-    log(`Restored the pool and caught up ${Math.round(away)} s.`);
-  } else {
-    log('Started a new pool.');
-  }
-
   stream = createStream({ world });
-  const api = createApi({ world, records, history, visitors, stream });
-  const serveStatic = createStatic(WEB_ROOT);
 
-  function save() {
-    try {
-      store.write('pool.json', world.snapshot());
-      store.write('records.json', records.toJSON());
-      store.write('history.json', history.toJSON());
-      store.write('visitors.json', visitors.toJSON());
-    } catch (err) {
-      console.error('Saving failed:', err.message);
-    }
-  }
+  // Seconds of the time the server was down still to replay, so the pool did not simply stop.
+  const away = world.restored && typeof saved.savedAt === 'number' ? Math.min(Math.max(0, (Date.now() - saved.savedAt) / 1000), CATCH_UP) : 0;
+  let behind = away, live = false, stopping = false;
+  const api = createApi({ world, records, history, visitors, stream, isLive: () => live });
+  const site = createStatic(WEB_ROOT), policy = csp(site.inlineScripts);
+
+  // Unreplayed time is kept: the saved pool says it is that far behind.
+  const save = () => store.save({
+    'pool.json': world.snapshot(Date.now() - behind * 1000),
+    'records.json': records.toJSON(),
+    'history.json': history.toJSON(),
+    'visitors.json': visitors.toJSON(),
+  }).catch((err) => console.error('Saving failed:', err.message));
 
   const server = createServer(async (req, res) => {
-    res.setHeader('Content-Security-Policy', CSP);
+    res.setHeader('Content-Security-Policy', policy);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -90,7 +73,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     if (production) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     try {
       const url = new URL(req.url, 'http://petri.local');
-      if (!(await api(req, res, url, clientAddress(req, trustProxy)))) serveStatic(req, res, url);
+      if (!(await api(req, res, url, networkOf(clientAddress(req, trustProxy))))) site.serve(req, res, url);
     } catch (err) {
       console.error(`${req.method} ${req.url} failed:`, err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -102,32 +85,65 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
   server.headersTimeout = 15_000;
   server.requestTimeout = 30_000;
 
-  let last = performance.now();
-  const timers = [
-    setInterval(() => {
-      const now = performance.now();
-      // A stalled process does not try to replay more than a second at once.
-      for (let left = Math.min(1, (now - last) / 1000); left > 1e-6; left -= STEP) world.simulate(Math.min(STEP, left));
-      last = now;
-    }, STEP * 1000),
-    setInterval(() => {
-      stream.broadcast();
-      records.observe(world.families, world.day());
-      history.observe(world.families, world.day());
-    }, TICK * 1000),
-    setInterval(save, SAVE_EVERY),
-  ];
+  const timers = [];
+  function goLive() {
+    live = true;
+    stream.start();
+    let last = performance.now();
+    timers.push(
+      setInterval(() => {
+        const now = performance.now();
+        // A stalled process does not try to replay more than a second at once.
+        for (let left = Math.min(1, (now - last) / 1000); left > 1e-6; left -= STEP) world.simulate(Math.min(STEP, left));
+        last = now;
+      }, STEP * 1000),
+      setInterval(() => {
+        stream.broadcast();
+        records.observe(world.families, world.day());
+        history.observe(world.families, world.day());
+      }, TICK * 1000),
+      setInterval(save, SAVE_EVERY),
+    );
+  }
+
+  async function catchUp() {
+    const began = performance.now();
+    let reported = began;
+    while (behind > 1e-9) {
+      if (stopping) return;
+      for (const end = performance.now() + SLICE; behind > 1e-9 && performance.now() < end; behind -= CATCH_UP_STEP) {
+        world.simulate(Math.min(CATCH_UP_STEP, behind));
+        history.observe(world.families, world.day());
+      }
+      if (performance.now() - reported > REPORT_EVERY) {
+        reported = performance.now();
+        stream.progress(1 - behind / away);
+      }
+      await nextTurn();
+    }
+    behind = 0;
+    log(`Caught up ${Math.round(away)} s of pool life in ${((performance.now() - began) / 1000).toFixed(1)} s.`);
+  }
 
   await new Promise((resolve) => server.listen(port, host, resolve));
   const { port: bound } = server.address();
-  log(`Petri is running at http://localhost:${bound}`);
+  log(`${world.restored ? 'Restored the pool' : 'Started a new pool'}; Petri is running at http://localhost:${bound}`);
+  const ready = (away ? catchUp() : Promise.resolve())
+    .catch((err) => {
+      behind = 0; // not left owing, or every restart would try again
+      console.error('Replaying the downtime failed; the pool carries on from where it got to.', err);
+    })
+    .then(() => { if (!stopping) goLive(); });
 
   return {
     url: `http://127.0.0.1:${bound}`,
+    ready,
     async close() {
+      stopping = true;
+      await ready; // a replay stops after its current slice
       timers.forEach(clearInterval);
       stream.close();
-      save();
+      await save();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },

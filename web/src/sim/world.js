@@ -1,5 +1,5 @@
 import { TAU, rand, gauss, clamp, angleDiff, plural, pick } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, HUNTS, LIMITS, randomGenome, sanitizeGenome, mutate, cross, changes } from './genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, SCHOOLS, LURKS, HUNTS, LIMITS, PROFILES, bellRadius, randomGenome, sanitizeGenome, mutate, cross, changes } from './genome.js';
 import { inheritTraits, traitById, glows } from './traits.js';
 import { WILD, randomGenus, wildSpecies, hybridGenus, HYBRID_SPECIES, isHybrid, binomial, cleanName } from './names.js';
 import { TREATS, PLAIN, PEARL, KRILL } from './treats.js';
@@ -11,11 +11,17 @@ export const DAY = 20;          // real seconds per world day
 const NIGHT_CYCLE = 6 * DAY;    // a day and a night in the pool take two minutes
 const NIGHT_SIGHT = 0.45;       // share of sight lost at the darkest hour, unless a creature glows
 const R = POOL_RADIUS;
+// The pool makes room for the families in it. While a few share it, big families stop breeding
+// at CAP; every living family past BASE_FAMILIES adds ROOM_PER_FAMILY to that, and food to match.
 const CAP = 100;
-export const MAX_CREATURES = CAP + 24; // small families may still breed past CAP, up to here
+const BASE_FAMILIES = 8;
+const ROOM_PER_FAMILY = 6;
+const CAP_MAX = 160;     // the most that breeding fills the pool to; every viewer draws every creature
+const SMALL_ROOM = 24;   // small families may still breed this far past the cap
+export const MAX_CREATURES = 200; // the most the pool holds; a newcomer past it takes an old creature's place
 const SMALL_FAMILY = 5;  // families below this size count as small
-const FOOD_MAX = 330;    // natural food stops growing here
-const FOOD_LIMIT = 520;  // treats can add food past FOOD_MAX, up to this
+const FOOD_MAX = 330;    // natural food stops growing here, at CAP; a busier pool grows more
+const FOOD_LIMIT = 720;  // treats and storms can add food past that, up to this
 const SEED_BOOST = 40;   // the first families have lived long enough to pick up some traits
 const PEARL_BOOST = 30;  // how much a moon pearl raises the odds of new traits
 const PEARL_BIRTHS = 3;  // how many young a moon pearl affects
@@ -38,6 +44,10 @@ const HYBRID_CHANCE = 0.012; // share of births beside another family of the sam
 const HYBRID_RANGE = 60;
 const HYBRID_FAMILIES = 10; // no new hybrids while this many families are alive
 const ROCK_BERTH = 24;   // creatures steer around a rock once they come this close to it
+const GAP = 4;           // water creatures keep between their bodies
+const LOOK = 12;         // how far beyond that gap a creature starts turning from a body ahead
+const CELL = 90;         // side of a grid cell for finding neighbours, wider than any creature's reach
+const SIDE = Math.ceil((2 * R) / CELL) + 3;
 
 // How much farther away each food kind is noticed, squared.
 const PULL2 = [1, 1.8 ** 2, 2.6 ** 2];
@@ -86,6 +96,22 @@ function randomPoint(r) {
 }
 
 const calmFor = () => rand(8, 14) * DAY;
+const roomFor = (living) => Math.min(CAP_MAX, CAP + ROOM_PER_FAMILY * Math.max(0, living - BASE_FAMILIES));
+
+// A body's half-width at each spine point (a jelly's bell, then its tentacles) as drawn, then
+// the half-width of its front, a capsule from the head to spine point 2, and how far any part of
+// it reaches from its middle. Worked out once per genome.
+const shapes = new WeakMap();
+function shapeOf(g) {
+  let shape = shapes.get(g);
+  if (shape) return shape;
+  const r = new Float64Array(N + 2), bell = bellRadius(g);
+  for (let k = 0; k < N; k++) r[k] = g.form === JELLY ? (k < 2 ? bell : bell * 0.3 * (1 - k / (N - 1))) : g.len * g.girth * 0.5 * PROFILES[g.form][k];
+  r[N] = Math.max(r[1], r[2], r[3]);
+  r[N + 1] = g.len * 0.56 + Math.max(...r.subarray(0, N));
+  shapes.set(g, shape = r);
+  return shape;
+}
 
 // Pulls a point back inside the water, clear of the rocky rim.
 function inPool(x, y) {
@@ -113,8 +139,13 @@ export function createWorld({ onEvent, saved = null }) {
   let tideClock = TIDE_CHECK;
   let weather = 'calm', weatherClock = calmFor();
   let scenery = createScenery(R);
-  let familyLimit = FAMILY_MAX, hunterBurn = 1, dark = 0;
+  let room = CAP, familyLimit = FAMILY_MAX, hunterBurn = 1, dark = 0;
   let nextId = 1, nextFamilyId = 1, nextFoodId = 1;
+  // Creatures by grid cell of their middle, sorted once a step, so each one only checks its neighbours.
+  const cells = Array.from({ length: SIDE * SIDE }, () => []);
+  const cellOf = (v) => clamp(Math.floor((v + R) / CELL) + 1, 1, SIDE - 2);
+  // Where personalSpace() leaves its answer, reused every call.
+  const space = { turn: 0, strength: 0, block: 0, px: 0, py: 0 };
 
   const day = () => Math.floor(time / DAY);
 
@@ -141,7 +172,7 @@ export function createWorld({ onEvent, saved = null }) {
       blessed: 0,
       note: parentG ? changes(parentG, g) : null,
       heading, wander: 0, phase: rand(TAU), think: 0, target: null, kin: null, kinD: Infinity, prey: null, threat: null, digest: 0, alive: true,
-      spine: makeSpine(x, y, heading, g.len),
+      spine: makeSpine(x, y, heading, g.len), shape: shapeOf(g),
     };
     fam.alive++;
     if (generation > fam.gen) fam.gen = generation;
@@ -207,6 +238,61 @@ export function createWorld({ onEvent, saved = null }) {
     return null;
   }
 
+  function sortIntoCells() {
+    for (const cell of cells) cell.length = 0;
+    for (const c of creatures) {
+      const m = c.spine[N >> 1];
+      cells[cellOf(m.x) * SIDE + cellOf(m.y)].push(c);
+      c.shape = shapeOf(c.g);
+    }
+  }
+
+  // Boids-style separation: c turns away from any body just ahead of its front, slows if one is
+  // in the way, and is eased out of any it already touches, so creatures crowd round food or
+  // school together without swimming through each other. A hunter may close on its prey.
+  function personalSpace(c) {
+    const h = c.spine[0], b = c.spine[2], f = c.spine[1], rf = c.shape[N], cos = Math.cos(c.heading), sin = Math.sin(c.heading);
+    const sx = b.x - h.x, sy = b.y - h.y, sl2 = sx * sx + sy * sy || 1e-9, reach = rf + Math.sqrt(sl2) / 2 + GAP + LOOK;
+    let ax = 0, ay = 0, deepest = 0;
+    space.block = space.px = space.py = 0;
+    const gx = cellOf(f.x), gy = cellOf(f.y);
+    for (let i = gx - 1; i <= gx + 1; i++) {
+      for (let j = gy - 1; j <= gy + 1; j++) {
+        for (const o of cells[i * SIDE + j]) {
+          if (o === c || o === c.prey || !o.alive) continue;
+          const m = o.spine[N >> 1], ro = o.shape, far = ro[N + 1] + reach, mx = m.x - f.x, my = m.y - f.y;
+          if (mx * mx + my * my > far * far) continue;
+          for (let k = 0; k < N; k++) {
+            // From the nearest point of c's front to this point of o's body.
+            const p = o.spine[k];
+            let t = ((p.x - h.x) * sx + (p.y - h.y) * sy) / sl2;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const dx = h.x + sx * t - p.x, dy = h.y + sy * t - p.y, d2 = dx * dx + dy * dy;
+            const touch = rf + ro[k], near = touch + GAP + LOOK;
+            if (d2 >= near * near) continue;
+            const d = Math.sqrt(d2) || 1e-6;
+            if (d < touch) {
+              space.px += (dx / d) * (touch - d);
+              space.py += (dy / d) * (touch - d);
+              deepest = Math.max(deepest, touch - d);
+            }
+            const ahead = -(dx * cos + dy * sin) / d; // 1 when the point is straight ahead, -1 behind
+            if (ahead < -0.2) continue;
+            const w = Math.min(1, (near - d) / (GAP + LOOK));
+            ax += (dx / d) * w;
+            ay += (dy / d) * w;
+            space.block = Math.max(space.block, w * ahead);
+          }
+        }
+      }
+    }
+    space.strength = Math.min(1, Math.hypot(ax, ay));
+    space.turn = Math.atan2(ay, ax);
+    // Many points of a crowd can touch at once; the push still moves c no further than its deepest contact.
+    const push = Math.hypot(space.px, space.py);
+    if (push > deepest) { space.px *= deepest / push; space.py *= deepest / push; }
+  }
+
   function step(c, dt) {
     const g = c.g, head = c.spine[0], idle = !c.target && !c.prey;
     c.age += dt;
@@ -248,6 +334,8 @@ export function createWorld({ onEvent, saved = null }) {
     else if (kin && c.kinD > 36) turn(Math.atan2(kin.spine[0].y - head.y, kin.spine[0].x - head.x), 1.6);
     else if (kin) turn(kin.heading + c.wander * 0.3, 1.2);
     else c.heading += c.wander * 0.9 * dt;
+    personalSpace(c);
+    if (space.strength > 0) turn(space.turn, 3.5 * space.strength);
 
     c.phase += dt * (3.5 + g.speed * 3.5);
     // Jellies and squid move in pushes; everything else swims in a steady wave.
@@ -256,11 +344,11 @@ export function createWorld({ onEvent, saved = null }) {
       : 0.8 + 0.2 * Math.sin(c.phase);
     const cruise = g.habit === LURKS ? 0.3 : 0.75;
     const effort = threat ? 1.45 : prey ? 1.3 : c.target ? 1.2 : cruise;
-    const speed = g.speed * 34 * effort * stroke;
+    const speed = g.speed * 34 * effort * stroke * (1 - 0.6 * space.block);
     // A storm's current sweeps everyone the same way, slowly turning.
     const current = WEATHER[weather].current, flow = time * 0.05;
-    head.x += (Math.cos(c.heading) * speed + Math.cos(flow) * current) * dt;
-    head.y += (Math.sin(c.heading) * speed + Math.sin(flow) * current) * dt;
+    head.x += (Math.cos(c.heading) * speed + Math.cos(flow) * current) * dt + space.px * 0.5;
+    head.y += (Math.sin(c.heading) * speed + Math.sin(flow) * current) * dt + space.py * 0.5;
     clearOfRocks(head, scenery.rocks, 2);
     followSpine(c.spine, g.len);
 
@@ -280,7 +368,7 @@ export function createWorld({ onEvent, saved = null }) {
   }
 
   // A hybrid young starts a family of its own, credited to the designers of both parents.
-  function hybridBirth(c, mate, tail) {
+  function hybridBirth(c, mate) {
     const designers = [...new Set([c.fam.by, mate.fam.by].filter((by) => by !== WILD))];
     let genus = hybridGenus(c.fam.genus, mate.fam.genus);
     while (families.some((f) => isHybrid(f) && f.genus === genus)) genus = randomGenus(); // the same pair may cross twice
@@ -288,24 +376,30 @@ export function createWorld({ onEvent, saved = null }) {
       by: designers[0] ?? WILD, partner: designers[1] ?? null, startDay: day(),
       genus, species: HYBRID_SPECIES, base: cross(c.g, mate.g),
     });
-    const child = spawn(fam, fam.base, null, tail.x, tail.y, 1, 0, c.heading + Math.PI + rand(-1, 1));
+    const child = bornBehind(c, fam, fam.base, null, 1);
     Object.assign(child, { energy: 1, repro: 0, note: `A hybrid of ${binomial(c.fam)} and ${binomial(mate.fam)}.` });
     onEvent({ kind: 'hybrid', fam, parents: [c.fam, mate.fam], creature: child, parts: ['A ', { i: binomial(c.fam) }, ' and a ', { i: binomial(mate.fam) }, ' had a hybrid young, ', { i: binomial(fam) }, '.'] });
+  }
+
+  // A young starts out just behind its parent's tail, swimming away, clear of the parent's body.
+  function bornBehind(parent, fam, g, parentG, generation) {
+    const heading = parent.heading + Math.PI + rand(-1, 1), tail = parent.spine[N - 1];
+    const at = inPool(tail.x + Math.cos(heading) * (g.len + GAP), tail.y + Math.sin(heading) * (g.len + GAP));
+    return spawn(fam, g, parentG, at.x, at.y, generation, 0, heading);
   }
 
   function giveBirth(c) {
     c.repro = rand(0.7, 1.1) * DAY * (c.fam.alive < SMALL_FAMILY ? 0.6 : 1);
     c.energy -= 0.55;
-    const tail = c.spine[N - 1];
     const mate = Math.random() < HYBRID_CHANCE && !isHybrid(c.fam) && livingFamilies() < HYBRID_FAMILIES ? mateNear(c) : null;
     if (mate) {
-      hybridBirth(c, mate, tail);
+      hybridBirth(c, mate);
       return;
     }
     const blessed = c.blessed > 0;
     const g = mutate(c.g, blessed ? PEARL_BOOST : 1, c.blessed === PEARL_BIRTHS);
     if (blessed) c.blessed--;
-    const child = spawn(c.fam, g, c.g, tail.x, tail.y, c.generation + 1, 0, c.heading + Math.PI + rand(-1, 1));
+    const child = bornBehind(c, c.fam, g, c.g, c.generation + 1);
     child.energy = 0.8;
     // Traits are listed from most to least common, so the last new one is the rarest.
     const fresh = g.traits.filter((id) => !c.g.traits.includes(id)).map(traitById).pop();
@@ -321,16 +415,17 @@ export function createWorld({ onEvent, saved = null }) {
     const small = c.fam.alive < SMALL_FAMILY;
     if (c.energy <= (small ? 1 : 1.2) || c.repro > 0 || c.age < (c.generation === 1 ? FOUNDER_MATURES : MATURES)) return false;
     if (c.fam.alive >= familyLimit) return false;
-    return creatures.length < (small ? MAX_CREATURES : CAP);
+    return creatures.length < (small ? room + SMALL_ROOM : room);
   }
 
   function growFood(dt) {
     for (const p of patches) p.a += p.w * dt;
     // Blooms come and go over a few days, so the population rises and falls without emptying the pool.
-    foodClock += dt * (13 + 3 * Math.sin(time / (DAY * 2.5))) * WEATHER[weather].food;
+    const richness = room / CAP;
+    foodClock += dt * (13 + 3 * Math.sin(time / (DAY * 2.5))) * WEATHER[weather].food * richness;
     while (foodClock >= 1) {
       foodClock -= 1;
-      if (food.length >= FOOD_MAX) continue;
+      if (food.length >= FOOD_MAX * richness) continue;
       const p = patches[Math.floor(rand(patches.length))];
       addFood(Math.cos(p.a) * p.r + gauss() * 150, Math.sin(p.a) * p.r + gauss() * 150, PLAIN);
     }
@@ -370,26 +465,22 @@ export function createWorld({ onEvent, saved = null }) {
     growFood(dt);
     for (const f of families) f.alive = 0;
     for (const c of creatures) c.fam.alive++;
-    familyLimit = clamp(Math.round((CAP * 1.6) / Math.max(1, livingFamilies())), 6, FAMILY_MAX);
+    const living = livingFamilies();
+    room = roomFor(living);
+    familyLimit = clamp(Math.round((room * 1.6) / Math.max(1, living)), 6, FAMILY_MAX);
     // Hunters burn more for the chase, and more again the more hunters there are to share the prey.
     let hunters = 0;
     for (const c of creatures) if (c.g.diet === HUNTS) hunters++;
     hunterBurn = 1.05 + hunters / Math.max(1, creatures.length);
+    sortIntoCells();
 
     for (let i = creatures.length - 1; i >= 0; i--) {
       const c = creatures[i];
       step(c, dt);
       if (canBreed(c)) giveBirth(c);
       if (c.energy <= 0 || c.age > c.life) {
-        c.alive = false;
-        creatures.splice(i, 1);
-        c.fam.alive--;
         if (c.age > c.life) onEvent({ kind: 'death', fam: c.fam, parts: ['A ', { i: binomial(c.fam) }, ` died at ${ageText(c.age)} old.`] });
-        if (c.fam.alive === 0 && !c.fam.gone) {
-          c.fam.gone = true;
-          onEvent({ kind: 'extinct', fam: c.fam, last: c.g, parts: ['The ', { i: binomial(c.fam) }, ` family died out after ${plural(c.fam.gen, 'generation')}.`] });
-          families.splice(families.indexOf(c.fam), 1);
-        }
+        remove(c, i);
       }
     }
 
@@ -412,6 +503,32 @@ export function createWorld({ onEvent, saved = null }) {
     }
   }
 
+  // Takes a creature out of the pool. A family that loses its last member dies out.
+  function remove(c, i = creatures.indexOf(c)) {
+    c.alive = false;
+    creatures.splice(i, 1);
+    c.fam.alive--;
+    if (c.fam.alive === 0 && !c.fam.gone) {
+      c.fam.gone = true;
+      onEvent({ kind: 'extinct', fam: c.fam, last: c.g, parts: ['The ', { i: binomial(c.fam) }, ` family died out after ${plural(c.fam.gen, 'generation')}.`] });
+      families.splice(families.indexOf(c.fam), 1);
+    }
+  }
+
+  // A brim-full pool still takes a newcomer: the oldest member of its biggest family drifts out on
+  // the tide or, if no family has two left, its oldest wild creature. False when nobody can go.
+  function makeRoom() {
+    let biggest = null, leaving = null;
+    for (const f of families) if (f.alive >= 2 && f.alive > (biggest?.alive ?? 0)) biggest = f;
+    for (const c of creatures) {
+      if ((biggest ? c.fam === biggest : c.fam.by === WILD) && (!leaving || c.age > leaving.age)) leaving = c;
+    }
+    if (!leaving) return false;
+    onEvent({ kind: 'death', fam: leaving.fam, parts: ['An old ', { i: binomial(leaving.fam) }, ' drifted out of the pool on the tide.'] });
+    remove(leaving);
+    return true;
+  }
+
   function driftIn(base) {
     const fam = newFamily({ startDay: day(), base }), c = arrive(fam, base, 1);
     onEvent({ kind: 'release', fam, creature: c, parts: ['A wild ', { i: binomial(fam) }, ' drifted in on the tide.'] });
@@ -425,9 +542,9 @@ export function createWorld({ onEvent, saved = null }) {
     return creatures.some((c) => c.g.diet === HUNTS) ? null : { diet: HUNTS };
   }
 
-  // A designer's creature starts a new family. Returns null when the pool is full.
+  // A designer's creature starts a new family. Returns null only if the pool is full of small families.
   function release(genome, by, genus, species) {
-    if (creatures.length >= MAX_CREATURES) return null; // designs are still accepted past CAP
+    if (creatures.length >= MAX_CREATURES && !makeRoom()) return null;
     const g = sanitizeGenome(genome);
     const c = arrive(newFamily({ by, genus, species, base: g, startDay: day() }), g, 1);
     onEvent({ kind: 'release', fam: c.fam, creature: c, parts: [`${by} released `, { i: binomial(c.fam) }, ' into the pool.'] });
@@ -435,18 +552,31 @@ export function createWorld({ onEvent, saved = null }) {
   }
 
   // A died-out family starts again from `last`, the genes of its last member, under the same id
-  // and from the generation it had reached. Returns null when the pool is full.
+  // and from the generation it had reached. Returns null only if the pool is full of small families.
   function bringBack({ id, genus, species, by, partner, startDay, base, gen, last }) {
-    if (creatures.length >= MAX_CREATURES) return null;
+    if (creatures.length >= MAX_CREATURES && !makeRoom()) return null;
     const c = arrive(newFamily({ id, genus, species, by, partner, startDay, base: sanitizeGenome(base), gen }), sanitizeGenome(last), gen);
     c.note = 'The last of its line, brought back.';
     onEvent({ kind: 'return', fam: c.fam, creature: c, parts: ['The ', { i: binomial(c.fam) }, ` family is back, thanks to ${by}.`] });
     return c;
   }
 
+  // A point within r of the middle: the farthest of a few tries from every creature, so a newcomer
+  // arrives in open water rather than on top of someone.
+  function openWater(r) {
+    let best = null, room = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      const p = randomPoint(r);
+      let d = Infinity;
+      for (const o of creatures) d = Math.min(d, Math.hypot(o.spine[N >> 1].x - p.x, o.spine[N >> 1].y - p.y) - o.g.len * 0.6);
+      if (d > room) { room = d; best = p; }
+    }
+    return best;
+  }
+
   // Newcomers arrive well fed, beside a patch of plankton, so their family gets a fair start.
   function arrive(fam, g, generation) {
-    const p = randomPoint(R * 0.45), c = spawn(fam, g, null, p.x, p.y, generation, 0);
+    const p = openWater(R * 0.45), c = spawn(fam, g, null, p.x, p.y, generation, 0);
     c.energy = 1.5;
     c.repro = 0;
     for (let k = 0; k < 8; k++) addFood(p.x + gauss() * 30, p.y + gauss() * 30, PLAIN);
@@ -465,11 +595,12 @@ export function createWorld({ onEvent, saved = null }) {
     return n;
   }
 
-  // Everything needed to bring the pool back on the next visit, as plain JSON-safe data.
-  function snapshot() {
+  // Everything needed to bring the pool back on the next visit, as plain JSON-safe data. savedAt
+  // is when the pool was as it is now; time after it is replayed when the pool is restored.
+  function snapshot(savedAt = Date.now()) {
     const index = new Map(families.map((f, i) => [f, i]));
     return {
-      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock, weather, weatherClock, nextFamilyId, scenery,
+      v: SAVE_VERSION, savedAt, time, foodClock, releaseClock, weather, weatherClock, nextFamilyId, scenery,
       patches: patches.map(({ a, r, w }) => ({ a, r, w })),
       families: families.map(({ id, genus, species, by, partner, startDay, base, gen }) => ({ id, genus, species, by, partner, startDay, base, gen })),
       creatures: creatures.map((c) => ({
@@ -538,7 +669,7 @@ export function createWorld({ onEvent, saved = null }) {
       fam.base.traits = inheritTraits([], SEED_BOOST);
       const generation = Math.floor(rand(14, 230)), count = 5 + Math.floor(rand(4));
       for (let k = 0; k < count; k++) {
-        const parent = mutate(mutate(fam.base)), p = randomPoint(R * 0.8);
+        const parent = mutate(mutate(fam.base)), p = openWater(R * 0.8);
         spawn(fam, mutate(parent), parent, p.x, p.y, generation + Math.floor(rand(6)), rand(0, 3.5) * DAY);
       }
     }
@@ -552,5 +683,10 @@ export function createWorld({ onEvent, saved = null }) {
     seed();
   }
 
-  return { creatures, food, families, restored, simulate, release, bringBack, feed, livingFamilies, day, time: () => time, weather: () => weather, scenery: () => scenery, snapshot };
+  return {
+    creatures, food, families, restored, simulate, release, bringBack, feed, livingFamilies, day, snapshot,
+    time: () => time, weather: () => weather, scenery: () => scenery,
+    // How many creatures the pool makes room for now (big families stop breeding there).
+    capacity: () => roomFor(livingFamilies()),
+  };
 }

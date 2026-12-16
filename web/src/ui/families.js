@@ -8,7 +8,8 @@ const SHOWN = 4;
 /**
  * "Your families" in the side panel: the families this browser released, newest first. Living
  * ones come from the live pool; the rest from the server's records. refresh(report) runs whenever
- * the live stream connects; with report it tells onAway what happened since the last visit.
+ * the live stream connects; with report it gives onAway(parts, news) a line saying what happened
+ * since the last visit, and the news of every family that had some (see mine.news).
  * onReturn(id) brings back a family that died out.
  */
 export function createFamilies({ root, list, mine, pool, call, onWatch, onAway, onReturn }) {
@@ -49,17 +50,14 @@ export function createFamilies({ root, list, mine, pool, call, onWatch, onAway, 
     if (!ids.length) return;
     const res = await call(`/api/families?ids=${ids.join(',')}`);
     if (!res.ok) return;
-    let best = null, lost = null;
-    for (const rec of res.data.families) {
-      records.set(rec.id, rec);
-      const known = mine.list().find((r) => r.id === rec.id), gone = rec.alive === 0;
-      const grew = known.births === undefined ? 0 : rec.births - known.births;
-      if (grew > 0 && (!best || grew > best.grew)) best = { rec, grew };
-      if (gone && known.gone === false && !lost) lost = rec;
-      mine.seen(rec.id, rec.births, gone);
+    for (const rec of res.data.families) records.set(rec.id, rec);
+    const news = mine.news(res.data.families, pool.day()), births = news.reduce((n, x) => n + x.births, 0);
+    if (report && news.length === 1) {
+      const { rec } = news[0];
+      onAway(['While you were away, your ', { i: binomial(rec) }, ' family ', births ? `had ${plural(births, 'birth')}.` : rec.alive ? 'had news.' : 'died out.'], news);
+    } else if (report && news.length) {
+      onAway([`While you were away, ${news.length} of your families ${births ? `had ${plural(births, 'birth')}` : 'had news'}.`], news);
     }
-    if (report && best) onAway(['While you were away, your ', { i: binomial(best.rec) }, ` family had ${plural(best.grew, 'birth')}.`]);
-    else if (report && lost) onAway(['While you were away, your ', { i: binomial(lost) }, ' family died out.']);
     render();
   }
 

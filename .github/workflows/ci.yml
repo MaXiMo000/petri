@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  browser:
+    name: Browser smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # Uses the Chrome that ships with the runner image; nothing is downloaded.
+      - run: npm run test:browser
+
+  image:
+    name: Production image and security headers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t petri .
+      - run: docker run -d --name petri -p 8080:8080 petri
+      - name: Check security headers on the running server
+        run: |
+          for _ in $(seq 30); do curl -fsS -o /dev/null http://localhost:8080/health && break; sleep 1; done
+          for page in / /health /src/main.js; do
+            headers=$(curl -fsS -D - -o /dev/null "http://localhost:8080$page" | tr -d '\r' | tr 'A-Z' 'a-z')
+            for want in "content-security-policy: default-src 'self'" "frame-ancestors 'none'" "strict-transport-security: max-age=" \
+              "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy: strict-origin-when-cross-origin" \
+              "cross-origin-opener-policy: same-origin" "permissions-policy: camera=()"; do
+              grep -qF "$want" <<< "$headers" || { echo "::error::$page is missing \"$want\""; exit 1; }
+            done
+            if grep -q "unsafe-" <<< "$headers"; then echo "::error::$page allows unsafe sources"; exit 1; fi
+          done
+      - if: failure()
+        run: docker logs petri

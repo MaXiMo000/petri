@@ -15,9 +15,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <title>Petri</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap">
+<link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles/app.css">
 <link rel="stylesheet" href="styles/card.css">
 <link rel="stylesheet" href="styles/dialog.css">
@@ -45,6 +43,7 @@
         <button class="link link-quiet" id="my-page" type="button" hidden>Your designer page</button>
       </div>
       <ul class="mine-list" id="mine-list"></ul>
+      <button class="link link-quiet away-open" id="away-open" type="button" hidden>While you were away</button>
     </section>
     <button class="fam challenge-open" id="challenge-open" type="button" hidden>
       <span class="fam-text"><span class="fam-meta">This week's challenge</span><span class="fam-name challenge-title"></span><span class="fam-meta challenge-lead"></span></span>
@@ -91,7 +90,7 @@
         <p class="card-by" hidden>Designed by <button class="link card-designer" type="button"></button><span class="card-partner" hidden> and <button class="link card-partner-link" type="button"></button></span></p>
         <details class="card-story" hidden>
           <summary>Family story</summary>
-          <ol class="card-story-list"></ol>
+          <ol class="card-story-list story-list"></ol>
         </details>
         <p class="card-share"><button class="link card-share-link" type="button">Share this family</button> <button class="link card-photo" type="button">Save a picture</button> <button class="link card-design" type="button">Design one like it</button></p>
         <div class="card-actions">
@@ -373,6 +372,18 @@
     <p class="profile-traits" hidden></p>
     <h3 class="rec-title profile-families-title">Families</h3>
     <ul class="rec-list profile-list"></ul>
+  </div>
+</dialog>
+<dialog class="modal sheet" id="away" aria-labelledby="away-title">
+  <header class="modal-head">
+    <h2 id="away-title">While you were away</h2>
+    <button class="icon-btn" type="button" data-dismiss aria-label="Close">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="sheet-body">
+    <p class="sheet-intro">What your families did since you last looked in. Choose one that is still alive to watch it.</p>
+    <ul class="rec-list away-list"></ul>
   </div>
 </dialog>
 <dialog class="modal sheet" id="key" aria-labelledby="key-title">

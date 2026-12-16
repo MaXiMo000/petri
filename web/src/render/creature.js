@@ -1,19 +1,19 @@
 import { TAU } from '../util.js';
-import { SPINE_POINTS as N, JELLY, SQUID, HUNTS, hasTail, colorIndex } from '../sim/genome.js';
+import { SPINE_POINTS as N, JELLY, SQUID, HUNTS, bellRadius, hasTail, colorIndex } from '../sim/genome.js';
 import {
-  bellRadius, addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
+  addOutline, addFins, addFan, addWhip, addTentacles, addArms, addFrills, addMarkings,
   addFeelers, addFangs, addBands, addBones, addSpots, addEyes, addStars,
 } from './body.js';
 
 // Order matches the genome's color index.
 export const PALETTE = [
-  { name: 'Marigold', rgb: [242, 165, 65] },
-  { name: 'Coral pink', rgb: [233, 103, 125] },
-  { name: 'Violet', rgb: [142, 108, 196] },
-  { name: 'Shell', rgb: [245, 230, 190] },
-  { name: 'Lagoon', rgb: [70, 160, 160] },
-  { name: 'Ember', rgb: [214, 72, 58] },
-  { name: 'Kelp', rgb: [126, 168, 84] },
+  { name: 'Ochre', rgb: [219, 162, 77] },
+  { name: 'Rose', rgb: [211, 131, 141] },
+  { name: 'Heather', rgb: [151, 129, 177] },
+  { name: 'Shell', rgb: [239, 228, 201] },
+  { name: 'Slate blue', rgb: [80, 120, 155] },
+  { name: 'Rust', rgb: [176, 90, 59] },
+  { name: 'Moss', rgb: [164, 179, 107] },
 ];
 
 const EDGE = '#1C2A29';
@@ -21,12 +21,15 @@ const HUNTER_EYE = '#E39B2D'; // hunters have amber eyes with dark pupils
 const SHADOW = 'rgba(12,48,52,.3)';
 const SHADOW_CLEAR = 'rgba(12,48,52,.14)'; // jellies and glass bodies let light through
 const STARS = 10;
+const STARLIGHT = 'rgb(255,244,214)', GLOW_HALO = 'rgb(214,255,190)', GLOW_SPOT = 'rgb(240,255,214)', PEARL_HALO = 'rgb(255,250,228)';
+const IRIDESCENT_SPAN = 210; // degrees of hue along an iridescent body
+const IRIDESCENT_STEP = 60;  // degrees between its color stops; a whole number of steps makes a turn, so the colors wrap seamlessly
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const darken = (c, t) => c.map((v, i) => Math.round(v + ([30, 40, 40][i] - v) * t));
 
 // Skin traits replace the palette color; at most one is present (see cleanTraits).
 const SKINS = {
-  iridescent: null, // colored per frame, see bodyFill
+  iridescent: null, // colored by a gradient that slides along the body, see fillBody
   glass: { fill: 'rgba(214,236,230,.34)', fin: 'rgba(200,228,222,.5)', edge: 'rgba(28,42,41,.7)', band: 'rgba(28,42,41,.25)' },
   gilded: { fill: '#E8BE5A', fin: '#D9A640', edge: '#5C3F0E', band: 'rgba(110,72,14,.45)', aura: [255, 214, 120] },
   starlit: { fill: '#1E2A4E', fin: '#2C3B6B', edge: '#0B1229', band: 'rgba(140,160,230,.22)', aura: [150, 172, 255] },
@@ -61,41 +64,77 @@ function lookOf(g) {
 
 const center = (c) => (c.g.form === JELLY ? c.S[1] : c.S[4]);
 
-function bodyFill(ctx, c, look) {
-  if (look.skin !== 'iridescent' && look.skin !== 'gilded') return look.fill;
-  const h = c.S[0], t = c.S[N - 1];
-  const grad = ctx.createLinearGradient(h.x + h.nx * h.w, h.y + h.ny * h.w, t.x - t.nx * t.w, t.y - t.ny * t.w);
-  if (look.skin === 'gilded') {
-    grad.addColorStop(0, '#F8DE8C');
-    grad.addColorStop(0.55, '#E2B04A');
-    grad.addColorStop(1, '#B9852A');
-  } else {
-    const hue = (c.phase * 9) % 360;
-    for (let k = 0; k <= 3; k++) grad.addColorStop(k / 3, `hsl(${(hue + k * 70) % 360} 64% 64%)`);
-  }
-  return grad;
+// Gradients are made once per canvas, along a unit line or circle, and laid over each body with
+// a transform when filling, so a frame allocates none.
+const made = new WeakMap();
+function gradientsOf(ctx) {
+  let g = made.get(ctx);
+  if (g) return g;
+  const line = (to, stops) => {
+    const grad = ctx.createLinearGradient(0, 0, to, 0);
+    for (const [at, color] of stops) grad.addColorStop(at / to, color);
+    return grad;
+  };
+  const glow = (c) => {
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, rgba(c, 1));
+    grad.addColorStop(1, rgba(c, 0));
+    return grad;
+  };
+  // One body length is 1. The iridescent hues run a whole turn on past the body, so they can slide along it.
+  const hues = Math.ceil((360 + IRIDESCENT_SPAN) / IRIDESCENT_STEP);
+  g = {
+    gilded: line(1, [[0, '#F8DE8C'], [0.55, '#E2B04A'], [1, '#B9852A']]),
+    iridescent: line((hues * IRIDESCENT_STEP) / IRIDESCENT_SPAN, Array.from({ length: hues + 1 }, (_, k) => [(k * IRIDESCENT_STEP) / IRIDESCENT_SPAN, `hsl(${(k * IRIDESCENT_STEP) % 360} 46% 66%)`])),
+    shine: line(0.24, [[0, 'rgba(255,250,225,0)'], [0.12, 'rgba(255,250,225,.65)'], [0.24, 'rgba(255,250,225,0)']]),
+    aura: new Map(Object.values(SKINS).filter((k) => k?.aura).map((k) => [k.aura, glow(k.aura)])),
+  };
+  made.set(ctx, g);
+  return g;
 }
 
-// A bright band of light that sweeps along a gilded body every few seconds.
-function shine(ctx, c) {
-  const h = c.S[0], t = c.S[N - 1], p = ((c.phase * 0.12) % 1.6) - 0.3;
-  const grad = ctx.createLinearGradient(h.x, h.y, t.x, t.y);
-  grad.addColorStop(Math.max(0, Math.min(1, p - 0.12)), 'rgba(255,250,225,0)');
-  grad.addColorStop(Math.max(0, Math.min(1, p)), 'rgba(255,250,225,.65)');
-  grad.addColorStop(Math.max(0, Math.min(1, p + 0.12)), 'rgba(255,250,225,0)');
-  return grad;
+// Fills the current path with a gradient made along the x axis, so that `from` on it lands on
+// (x0, y0) and `from + 1` on (x1, y1).
+function fillAlong(ctx, gradient, x0, y0, x1, y1, from = 0) {
+  const dx = x1 - x0, dy = y1 - y0;
+  ctx.save();
+  ctx.transform(dx, dy, -dy, dx, x0, y0);
+  ctx.translate(-from, 0);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.restore();
+}
+
+// Fills the current path, the body's outline, with its color or skin. A gilded body has a band
+// of light sweeping along it every few seconds; an iridescent one's colors drift along it.
+function fillBody(ctx, c, look) {
+  if (look.skin !== 'iridescent' && look.skin !== 'gilded') {
+    ctx.fillStyle = look.fill;
+    ctx.fill();
+    return;
+  }
+  const h = c.S[0], t = c.S[N - 1], g = gradientsOf(ctx);
+  if (look.skin === 'iridescent') {
+    fillAlong(ctx, g.iridescent, h.x + h.nx * h.w, h.y + h.ny * h.w, t.x - t.nx * t.w, t.y - t.ny * t.w, ((c.phase * 9) % 360) / IRIDESCENT_SPAN);
+    return;
+  }
+  fillAlong(ctx, g.gilded, h.x + h.nx * h.w, h.y + h.ny * h.w, t.x - t.nx * t.w, t.y - t.ny * t.w);
+  const band = ((c.phase * 0.12) % 1.6) - 0.3; // where the light is along the body, from before the head to past the tail
+  fillAlong(ctx, g.shine, h.x, h.y, t.x, t.y, 0.12 - band);
 }
 
 // Mythic creatures give off a soft light of their own.
 function drawAura(ctx, c, look) {
-  const m = center(c), r = c.g.len * 0.95, a = 0.26 + 0.1 * Math.sin(c.phase * 0.5);
-  const grad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
-  grad.addColorStop(0, rgba(look.aura, a));
-  grad.addColorStop(1, rgba(look.aura, 0));
+  const m = center(c), r = c.g.len * 0.95;
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.scale(r, r);
   ctx.beginPath();
-  ctx.arc(m.x, m.y, r, 0, TAU);
-  ctx.fillStyle = grad;
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.globalAlpha *= 0.26 + 0.1 * Math.sin(c.phase * 0.5);
+  ctx.fillStyle = gradientsOf(ctx).aura.get(look.aura);
   ctx.fill();
+  ctx.restore();
 }
 
 // Strokes the current path as a colored line with an ink edge, so thin parts read against the water.
@@ -172,12 +211,7 @@ export function drawCreature(ctx, c, px) {
 
   ctx.beginPath();
   addOutline(ctx, c);
-  ctx.fillStyle = bodyFill(ctx, c, look);
-  ctx.fill();
-  if (look.skin === 'gilded') {
-    ctx.fillStyle = shine(ctx, c);
-    ctx.fill();
-  }
+  fillBody(ctx, c, look);
   ctx.lineWidth = 1.3 * px;
   ctx.strokeStyle = look.edge;
   ctx.stroke();
@@ -248,28 +282,34 @@ export function drawCreature(ctx, c, px) {
 
 // Stars on a starlit body, or glowing spots. Also drawn again over the dark at night, `night`
 // (0 to 1) widening the glow. Glowing creatures always show a few spots, so the glow has somewhere to be.
+// Their alpha is on top of whatever the caller set (a faded portrait, say).
 function drawLights(ctx, c, look, night = 0) {
+  const alpha = ctx.globalAlpha;
   if (look.skin === 'starlit') {
+    ctx.fillStyle = STARLIGHT;
     for (let k = 0; k < STARS; k++) {
       ctx.beginPath();
       addStars(ctx, c, k, k + 1);
-      ctx.fillStyle = `rgba(255,244,214,${0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3))})`;
+      ctx.globalAlpha = alpha * (0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3)));
       ctx.fill();
     }
-    return;
+  } else {
+    const count = Math.max(3, c.g.spots), beat = 0.6 + 0.4 * Math.sin(c.phase * 0.6);
+    ctx.beginPath();
+    addSpots(ctx, c, count, 2.6 + 2.4 * night);
+    ctx.fillStyle = GLOW_HALO;
+    ctx.globalAlpha = alpha * (0.28 + 0.2 * night) * beat;
+    ctx.fill();
+    ctx.beginPath();
+    addSpots(ctx, c, count);
+    ctx.fillStyle = GLOW_SPOT;
+    ctx.globalAlpha = alpha * (0.75 + 0.25 * beat);
+    ctx.fill();
   }
-  const count = Math.max(3, c.g.spots), beat = 0.6 + 0.4 * Math.sin(c.phase * 0.6);
-  ctx.beginPath();
-  addSpots(ctx, c, count, 2.6 + 2.4 * night);
-  ctx.fillStyle = `rgba(214,255,190,${(0.28 + 0.2 * night) * beat})`;
-  ctx.fill();
-  ctx.beginPath();
-  addSpots(ctx, c, count);
-  ctx.fillStyle = `rgba(240,255,214,${0.75 + 0.25 * beat})`;
-  ctx.fill();
+  ctx.globalAlpha = alpha;
 }
 
-const NIGHT_TINT = [10, 22, 46];
+const NIGHT_TINT = 'rgb(10,22,46)';
 
 /**
  * Darkens everything drawn so far on the canvas by `night` (0 to 1), then lights up the
@@ -280,7 +320,8 @@ export function drawNight(ctx, creatures, night, width, height) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = rgba(NIGHT_TINT, 0.6 * night);
+  ctx.globalAlpha *= 0.6 * night;
+  ctx.fillStyle = NIGHT_TINT;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
   for (const c of creatures) {
@@ -316,8 +357,11 @@ export function drawFood(ctx, food, px, time) {
     const beat = 0.5 + 0.5 * Math.sin(time * 2.6);
     ctx.beginPath();
     ctx.arc(f.x, f.y, 10 + beat * 6, 0, TAU);
-    ctx.fillStyle = `rgba(255,250,228,${0.16 + 0.12 * beat})`;
+    const alpha = ctx.globalAlpha;
+    ctx.fillStyle = PEARL_HALO;
+    ctx.globalAlpha = alpha * (0.16 + 0.12 * beat);
     ctx.fill();
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(f.x, f.y, 4.8, 0, TAU);
     ctx.fillStyle = '#FBF5E4';
