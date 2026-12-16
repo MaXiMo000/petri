@@ -22,7 +22,8 @@ const SHADOW = 'rgba(12,48,52,.3)';
 const SHADOW_CLEAR = 'rgba(12,48,52,.14)'; // jellies and glass bodies let light through
 const STARS = 10;
 const STARLIGHT = 'rgb(255,244,214)', GLOW_HALO = 'rgb(214,255,190)', GLOW_SPOT = 'rgb(240,255,214)', PEARL_HALO = 'rgb(255,250,228)';
-const IRIDESCENT_SPAN = 210; // degrees of hue along an iridescent body; stops every 70 degrees
+const IRIDESCENT_SPAN = 210; // degrees of hue along an iridescent body
+const IRIDESCENT_STEP = 60;  // degrees between its color stops; a whole number of steps makes a turn, so the colors wrap seamlessly
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const darken = (c, t) => c.map((v, i) => Math.round(v + ([30, 40, 40][i] - v) * t));
 
@@ -81,10 +82,10 @@ function gradientsOf(ctx) {
     return grad;
   };
   // One body length is 1. The iridescent hues run a whole turn on past the body, so they can slide along it.
-  const hues = Math.ceil((360 + IRIDESCENT_SPAN) / 70);
+  const hues = Math.ceil((360 + IRIDESCENT_SPAN) / IRIDESCENT_STEP);
   g = {
     gilded: line(1, [[0, '#F8DE8C'], [0.55, '#E2B04A'], [1, '#B9852A']]),
-    iridescent: line((hues * 70) / IRIDESCENT_SPAN, Array.from({ length: hues + 1 }, (_, k) => [(k * 70) / IRIDESCENT_SPAN, `hsl(${(k * 70) % 360} 46% 66%)`])),
+    iridescent: line((hues * IRIDESCENT_STEP) / IRIDESCENT_SPAN, Array.from({ length: hues + 1 }, (_, k) => [(k * IRIDESCENT_STEP) / IRIDESCENT_SPAN, `hsl(${(k * IRIDESCENT_STEP) % 360} 46% 66%)`])),
     shine: line(0.24, [[0, 'rgba(255,250,225,0)'], [0.12, 'rgba(255,250,225,.65)'], [0.24, 'rgba(255,250,225,0)']]),
     aura: new Map(Object.values(SKINS).filter((k) => k?.aura).map((k) => [k.aura, glow(k.aura)])),
   };
@@ -130,7 +131,7 @@ function drawAura(ctx, c, look) {
   ctx.scale(r, r);
   ctx.beginPath();
   ctx.arc(0, 0, 1, 0, TAU);
-  ctx.globalAlpha = 0.26 + 0.1 * Math.sin(c.phase * 0.5);
+  ctx.globalAlpha *= 0.26 + 0.1 * Math.sin(c.phase * 0.5);
   ctx.fillStyle = gradientsOf(ctx).aura.get(look.aura);
   ctx.fill();
   ctx.restore();
@@ -281,13 +282,15 @@ export function drawCreature(ctx, c, px) {
 
 // Stars on a starlit body, or glowing spots. Also drawn again over the dark at night, `night`
 // (0 to 1) widening the glow. Glowing creatures always show a few spots, so the glow has somewhere to be.
+// Their alpha is on top of whatever the caller set (a faded portrait, say).
 function drawLights(ctx, c, look, night = 0) {
+  const alpha = ctx.globalAlpha;
   if (look.skin === 'starlit') {
     ctx.fillStyle = STARLIGHT;
     for (let k = 0; k < STARS; k++) {
       ctx.beginPath();
       addStars(ctx, c, k, k + 1);
-      ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3));
+      ctx.globalAlpha = alpha * (0.35 + 0.65 * Math.max(0, Math.sin(c.phase * 0.35 + k * 2.3)));
       ctx.fill();
     }
   } else {
@@ -295,15 +298,15 @@ function drawLights(ctx, c, look, night = 0) {
     ctx.beginPath();
     addSpots(ctx, c, count, 2.6 + 2.4 * night);
     ctx.fillStyle = GLOW_HALO;
-    ctx.globalAlpha = (0.28 + 0.2 * night) * beat;
+    ctx.globalAlpha = alpha * (0.28 + 0.2 * night) * beat;
     ctx.fill();
     ctx.beginPath();
     addSpots(ctx, c, count);
     ctx.fillStyle = GLOW_SPOT;
-    ctx.globalAlpha = 0.75 + 0.25 * beat;
+    ctx.globalAlpha = alpha * (0.75 + 0.25 * beat);
     ctx.fill();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
 }
 
 const NIGHT_TINT = 'rgb(10,22,46)';
@@ -317,7 +320,7 @@ export function drawNight(ctx, creatures, night, width, height) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-atop';
-  ctx.globalAlpha = 0.6 * night;
+  ctx.globalAlpha *= 0.6 * night;
   ctx.fillStyle = NIGHT_TINT;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
@@ -354,10 +357,11 @@ export function drawFood(ctx, food, px, time) {
     const beat = 0.5 + 0.5 * Math.sin(time * 2.6);
     ctx.beginPath();
     ctx.arc(f.x, f.y, 10 + beat * 6, 0, TAU);
+    const alpha = ctx.globalAlpha;
     ctx.fillStyle = PEARL_HALO;
-    ctx.globalAlpha = 0.16 + 0.12 * beat;
+    ctx.globalAlpha = alpha * (0.16 + 0.12 * beat);
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(f.x, f.y, 4.8, 0, TAU);
     ctx.fillStyle = '#FBF5E4';

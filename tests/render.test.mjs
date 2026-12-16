@@ -5,14 +5,21 @@ import { makeSpine } from '../web/src/sim/world.js';
 import { computeBody } from '../web/src/render/body.js';
 import { drawCreature, drawShadow, drawFood, drawNight } from '../web/src/render/creature.js';
 
-// Stands in for a canvas 2D context: every drawing call does nothing, and it counts the
-// gradients made and keeps every color set as a string.
+// Stands in for a canvas 2D context: drawing calls do nothing, save() and restore() keep its
+// settings as a canvas does, color stops must be between 0 and 1, and it counts the gradients
+// made and keeps every color set as a string.
 function recordingContext() {
-  const seen = { gradients: 0, colors: new Set() };
-  return new Proxy({}, {
+  const seen = { gradients: 0, colors: new Set() }, saved = [];
+  const gradient = () => {
+    seen.gradients++;
+    return { addColorStop(at) { if (!(at >= 0 && at <= 1)) throw new RangeError(`color stop at ${at}`); } };
+  };
+  return new Proxy({ globalAlpha: 1 }, {
     get(state, key) {
-      if (key === 'seen') return seen;
-      if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => { seen.gradients++; return { addColorStop() {} }; };
+      if (key === 'seen') return { ...seen, unrestored: saved.length };
+      if (key === 'createLinearGradient' || key === 'createRadialGradient') return gradient;
+      if (key === 'save') return () => saved.push({ ...state });
+      if (key === 'restore') return () => Object.assign(state, saved.pop());
       return key in state ? state[key] : () => {};
     },
     set(state, key, value) {
@@ -34,11 +41,14 @@ test('after the first frame, drawing makes no gradients or color strings', () =>
     for (const c of creatures) {
       c.phase = phase;
       computeBody(c);
+      ctx.globalAlpha = 0.45; // as for a creature no longer alive, in its card
       drawShadow(ctx, c);
       drawCreature(ctx, c, 1);
+      assert.equal(ctx.globalAlpha, 0.45, 'drawing keeps the alpha it was given');
     }
     drawFood(ctx, food, 1, phase);
     drawNight(ctx, creatures, 0.8, 100, 100);
+    assert.equal(ctx.seen.unrestored, 0, 'every save() is restored');
   };
   frame(1);
   const { gradients } = ctx.seen, colors = new Set(ctx.seen.colors);
