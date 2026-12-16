@@ -31,13 +31,15 @@ export function createHud({ stats, event, world, view, onWatch }) {
     if (priority >= pendingPriority) { pending = e; pendingPriority = priority; }
   }
 
+  // e.action ({ label, run }) adds a button after the text; news of a creature worth seeing gets a Watch button.
   function showEvent(e) {
     const nodes = e.parts.map(part);
-    if (e.creature && WATCHABLE.has(e.tier ?? e.kind)) {
-      const watch = el('button', 'link', 'Watch');
-      watch.type = 'button';
-      watch.addEventListener('click', () => onWatch(e.creature));
-      nodes.push(' ', watch);
+    const action = e.action ?? (e.creature && WATCHABLE.has(e.tier ?? e.kind) ? { label: 'Watch', run: () => onWatch(e.creature) } : null);
+    if (action) {
+      const button = el('button', 'link', action.label);
+      button.type = 'button';
+      button.addEventListener('click', action.run);
+      nodes.push(' ', button);
     }
     event.replaceChildren(...nodes);
     event.hidden = false;

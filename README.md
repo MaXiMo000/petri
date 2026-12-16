@@ -35,7 +35,8 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 - **Weekly challenge**: a new contest every Monday, such as the longest line of eels or the biggest family of jellies. Families released that week enter automatically, and the winner earns a badge.
 - **Rise and fall**: a chart of how many of each family were alive over the last few hundred pool days. Point at a band, or use the arrow keys, to pick out a family.
 - **Field guide**: every rare trait, grouped by rarity, with its odds and who first bred it in the pool. A trait is added to your guide the first time you open the card of a creature that has it.
-- **Your families**: the families you started are listed in the side panel. When you come back, it tells you how they did while you were away. A family that died out can be brought back once, from the genes of its last member.
+- **Your families**: the families you started are listed in the side panel. A family that died out can be brought back once, from the genes of its last member.
+- **While you were away**: when you come back, a digest tells what each of your families did since you last looked: how many young were born and the dated moments of its story since then, such as rare young, hybrids, milestones, catches and dying out. Watch one from there, or bring one back.
 - **Wild families**: when the pool runs low, wild families drift in on the tide, so it never empties. The tide also brings back any body type, or hunters, that died out, so the pool stays varied.
 - **Sound**: gentle water and bubbles made in the browser, rougher in a storm and hushed at night. Off until you turn it on.
 - **Works everywhere**: phones (upright and on their side), tablets and desktops, with keyboard support, screen-reader labels and reduced-motion support.
@@ -144,7 +145,7 @@ web/
     live/
       connection.js     The live stream and API calls, with reconnecting
       mirror.js         The page's copy of the pool, eased smoothly between updates
-      mine.js           The families this browser released
+      mine.js           The families this browser released, and what is new since it last saw them
     render/
       body.js           Body outlines and parts for each body type (fins, tentacles, spots, eyes)
       creature.js       Color palette, rare skins, creatures, shadows, food and night lighting
@@ -168,6 +169,7 @@ web/
       profile.js        Designer pages
       key.js            The designer key: use your names on another device
       families.js       Your families in the side panel
+      away.js           While you were away: what your families did since you last looked
       hud.js            Population stats and the event chip
       pool-gestures.js  Zoom and pan input on the pool (wheel, drag, pinch, keys)
 scripts/
@@ -178,6 +180,7 @@ tests/
   sim.test.mjs          Simulation and wire format checks
   server.test.mjs       Server checks against a running server
   render.test.mjs       Drawing checks: after the first frame, none makes gradients or color strings
+  page.test.mjs         Page logic: your families and what is new since you last looked
   browser.mjs           Smoke test of the page in headless Chrome
   chrome.mjs            Starts headless Chrome and drives it over the DevTools protocol
 .github/                CI workflow and Dependabot settings

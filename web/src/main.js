@@ -15,6 +15,7 @@ import { createChallenge } from './ui/challenge.js';
 import { createHistoryChart } from './ui/history-chart.js';
 import { createProfile } from './ui/profile.js';
 import { createKeySheet } from './ui/key.js';
+import { createAway } from './ui/away.js';
 import { createPoolGestures } from './ui/pool-gestures.js';
 import { load, NAME_KEY } from './storage.js';
 import { createSound } from './sound.js';
@@ -107,9 +108,13 @@ const card = createCard({
   onProfile: (by) => profile.open(by),
   onDesign: (g) => designer.open(g),
 });
+const away = createAway({ dialog: $('away'), openButton: $('away-open'), onWatchFamily: watchFamily, onReturn: bringBack });
 families = createFamilies({
   root: $('mine'), list: $('mine-list'), mine, pool: world, call, onWatch: watch,
-  onAway: (parts) => hud.onEvent({ kind: 'away', parts }),
+  onAway(parts, news) {
+    away.show(news);
+    hud.onEvent({ kind: 'away', parts, action: { label: 'See what happened', run: away.open } });
+  },
   onReturn: bringBack,
 });
 const treats = createTreats({ dialog: $('treats'), openButton: $('feed'), badge: $('feed-count'), call, onChoose: startDrop });
@@ -128,7 +133,7 @@ const designer = createDesigner({
 
 // Marks a family this browser just released or brought back as its own, and watches it arrive.
 function claim({ family, creature, genus, species, hue }) {
-  mine.add({ id: family, genus, species, hue });
+  mine.add({ id: family, genus, species, hue }, world.day());
   world.claim(family);
   pendingWatch = creature;
 }

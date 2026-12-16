@@ -210,6 +210,13 @@ h1 { font-size: var(--h1); font-weight: 700; letter-spacing: -0.032em; line-heig
 .has-return { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .fam-return { margin: 0 0 0 var(--space-3); font-size: var(--text-sm); }
 .fam-note { grid-column: 1 / -1; margin: 0 var(--space-3) var(--space-2); color: var(--foam); font-size: var(--text-sm); text-wrap: pretty; }
+.away-open { margin-top: var(--space-3); }
+
+/* A family's story on sand, in the creature card and while you were away: dated moments down a line. */
+.story-list { margin: 0; padding: 0; list-style: none; border-left: 2px solid rgba(29, 50, 50, .18); }
+.story-list li { position: relative; padding: 0 0 var(--space-2) var(--space-3); color: var(--ink-muted); }
+.story-list li::before { content: ''; position: absolute; left: -5px; top: .5em; width: 8px; height: 8px; border-radius: 50%; background: var(--sand); box-shadow: inset 0 0 0 2px rgba(29, 50, 50, .45); }
+.story-list time { display: block; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .pool { position: relative; overflow: hidden; min-height: 0; isolation: isolate; background: #3D5A52; }
 .layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
