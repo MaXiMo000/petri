@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { startServer } from '../server/app.js';
 import { clientAddress, networkOf } from '../server/address.js';
 import { createLimiter } from '../server/limiter.js';
@@ -51,6 +51,23 @@ test('the page is served with security headers, and only files inside web/', asy
   assert.equal((await get('/%2e%2e/server/app.js')).status, 404);
   const etag = (await get('/src/main.js')).headers.get('etag');
   assert.equal((await fetch(`${app.url}/src/main.js`, { headers: { 'If-None-Match': etag } })).status, 304);
+});
+
+test('files are served under hashed URLs that browsers keep for a year', async () => {
+  const res = await get('/'), html = await res.text();
+  assert.equal(res.headers.get('cache-control'), 'no-cache', 'the page itself is checked on every visit');
+  const map = html.match(/<script type="importmap">(.+?)<\/script>/)[1];
+  assert.ok(res.headers.get('content-security-policy').includes(`'sha256-${createHash('sha256').update(map).digest('base64')}'`), 'the CSP allows the import map by its hash, and nothing else inline');
+  const { imports } = JSON.parse(map);
+  assert.match(imports['/src/util.js'], /^\/src\/util\.js\?v=[\w-]{16}$/);
+  assert.ok(!('/src/sim/challenges.js' in imports), 'only modules the page loads');
+  assert.match(html, /<link rel="modulepreload" href="\/src\/util\.js\?v=[\w-]{16}">/);
+  assert.match(html, /<link rel="stylesheet" href="\/styles\/app\.css\?v=[\w-]{16}">/);
+  assert.match(html, /<script type="module" src="\/src\/main\.js\?v=[\w-]{16}">/);
+  const hashed = await get(imports['/src/util.js']);
+  assert.equal(hashed.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.equal(await hashed.text(), await (await get('/src/util.js')).text());
+  assert.equal((await get('/src/util.js?v=old')).headers.get('cache-control'), 'no-cache', 'a stale hash is not kept');
 });
 
 test('the live stream starts with the whole pool', async () => {

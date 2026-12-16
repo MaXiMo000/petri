@@ -38,7 +38,7 @@ Design a creature, let it go, and follow its family for as long as it lasts. Eac
 
 ## Run locally
 
-You need Node 22 or newer. There is no build step and there are no dependencies.
+You need Node 22 or newer. There is no build step and there are no dependencies: the server reads the page into memory at startup and gives every file a content-hashed URL, with an import map that points each module at its own, so browsers keep scripts and styles for a year and fetch only what changed.
 
 ```bash
 npm start
@@ -105,7 +105,7 @@ server/
   limiter.js            Requests per network per minute
   address.js            Visitor addresses, and the network each one counts against
   blocklist.js          Names that are not allowed
-  static.js             Serves the page from memory with gzip and ETags
+  static.js             Serves the page from memory: gzip, hashed URLs, the import map and module preloads
   store.js              Loading JSON files, and saving them whole in the background, one save at a time
 web/
   index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page, designer key

@@ -19,8 +19,9 @@ const CATCH_UP_STEP = 0.1;  // seconds of pool time per step while replaying
 const SLICE = 25;           // ms of replaying between chances to answer requests
 const REPORT_EVERY = 500;   // ms between progress reports to viewers waiting on a replay
 
-const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+// inlineScripts allows the page's import map, which the static server writes.
+const csp = (inlineScripts) => [
+  "default-src 'self'", `script-src 'self' ${inlineScripts}`, "style-src 'self' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
 
@@ -52,7 +53,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
   const away = world.restored && typeof saved.savedAt === 'number' ? Math.min(Math.max(0, (Date.now() - saved.savedAt) / 1000), CATCH_UP) : 0;
   let behind = away, live = false, stopping = false;
   const api = createApi({ world, records, history, visitors, stream, isLive: () => live });
-  const serveStatic = createStatic(WEB_ROOT);
+  const site = createStatic(WEB_ROOT), policy = csp(site.inlineScripts);
 
   // Unreplayed time is kept: the saved pool says it is that far behind.
   const save = () => store.save({
@@ -63,7 +64,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
   }).catch((err) => console.error('Saving failed:', err.message));
 
   const server = createServer(async (req, res) => {
-    res.setHeader('Content-Security-Policy', CSP);
+    res.setHeader('Content-Security-Policy', policy);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -72,7 +73,7 @@ export async function startServer({ port = 8080, host = '0.0.0.0', dataDir, trus
     if (production) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     try {
       const url = new URL(req.url, 'http://petri.local');
-      if (!(await api(req, res, url, networkOf(clientAddress(req, trustProxy))))) serveStatic(req, res, url);
+      if (!(await api(req, res, url, networkOf(clientAddress(req, trustProxy))))) site.serve(req, res, url);
     } catch (err) {
       console.error(`${req.method} ${req.url} failed:`, err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
