@@ -56,7 +56,7 @@ export function createFamilies({ root, list, mine, pool, call, onWatch, onAway, 
       const { rec } = news[0];
       onAway(['While you were away, your ', { i: binomial(rec) }, ' family ', births ? `had ${plural(births, 'birth')}.` : rec.alive ? 'had news.' : 'died out.'], news);
     } else if (report && news.length) {
-      onAway([`While you were away, ${news.length} of your families had ${plural(births, 'birth')}.`], news);
+      onAway([`While you were away, ${news.length} of your families ${births ? `had ${plural(births, 'birth')}` : 'had news'}.`], news);
     }
     render();
   }

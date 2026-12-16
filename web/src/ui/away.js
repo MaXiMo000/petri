@@ -20,7 +20,16 @@ export function createAway({ dialog, openButton, onWatchFamily, onReturn }) {
       const watch = rec.alive > 0 ? () => { dialog.close(); onWatchFamily(rec.id); } : null;
       const { li, meta } = familyRow(rec, watch);
       meta.textContent = births ? `${plural(births, 'birth')} since you last looked. ${familyStatus(rec)}` : familyStatus(rec);
-      if (rec.canReturn) addReturn(li, rec.id, onReturn);
+      if (rec.canReturn) {
+        const back = addReturn(li, rec.id, async (id) => {
+          const res = await onReturn(id);
+          if (res.ok) {
+            back.hidden = true;
+            meta.textContent = 'Brought back to the pool.';
+          }
+          return res;
+        });
+      }
       if (moments.length) {
         const story = el('ol', 'story-list away-story');
         story.append(...moments.map((m) => {
