@@ -17,7 +17,7 @@ const num = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? 
 export function createMirror({ isMine, onEvent }) {
   const creatures = [], food = [], families = [];
   const creatureById = new Map(), familyById = new Map(), foodById = new Map();
-  let time = 0, since = 0, watching = 0, weather = 'calm', scenery = { rocks: [], kelp: [] };
+  let time = 0, since = 0, watching = 0, weather = 'calm', scenery = { rocks: [], kelp: [] }, received = false;
 
   function addFamily(d) {
     if (familyById.has(d.id)) return;
@@ -79,6 +79,7 @@ export function createMirror({ isMine, onEvent }) {
     creatureById.clear();
     familyById.clear();
     foodById.clear();
+    received = true;
     time = num(msg.t);
     watching = num(msg.w);
     weather = isWeather(msg.wx) ? msg.wx : 'calm';
@@ -152,6 +153,8 @@ export function createMirror({ isMine, onEvent }) {
     weather: () => weather,
     scenery: () => scenery,
     watching: () => watching,
+    // Whether the server has sent the pool yet.
+    ready: () => received,
     // Marks a family as this browser's once the server confirms the release.
     claim(id) { const fam = familyById.get(id); if (fam) fam.mine = true; },
   };

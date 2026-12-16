@@ -60,7 +60,7 @@ Settings come from environment variables. See `.env.example`.
 
 ## Deploy
 
-The whole pool lives in one server process, so run **exactly one instance** with a **persistent disk** mounted at `DATA_DIR`. The server saves every 30 seconds and when it is stopped, and after a restart it replays up to an hour of the time it was down.
+The whole pool lives in one server process, so run **exactly one instance** with a **persistent disk** mounted at `DATA_DIR`. The server saves in the background every 30 seconds and when it is stopped; each file is written in full to a temporary file and then swapped in, so a crash never leaves half a save. After a restart it answers straight away and replays up to an hour of the time it was down in the background, a slice at a time; visitors see how far along it is and the pool appears when it is done.
 
 **Render**: the repository includes a Blueprint (`render.yaml`). In Render choose New, then Blueprint, and pick this repository. It sets up a Docker web service on the Starter plan with a 1 GB disk at `/data`. Free plans have no persistent disk and go to sleep, so the pool would reset.
 
@@ -73,7 +73,7 @@ docker run -d -p 8080:8080 -v petri-data:/data -e TRUST_PROXY=1 -e NODE_ENV=prod
 
 On your own address, change the `og:image` link in `web/index.html` to match, so shared links show the picture. `npm run preview` redraws that picture (`web/preview.jpg`) from the real page in headless Chrome.
 
-Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` while the server is up.
+Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` while the server is up, with `"live": false` while it is still replaying.
 
 ## Tests
 
@@ -81,7 +81,7 @@ Put it behind HTTPS (most hosts do this for you). `GET /health` answers `200` wh
 npm test
 ```
 
-The tests cover the simulation (hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back and restarts.
+The tests cover the simulation (personal space, room for more families, hunting, kelp shelter, rocks, hybrids, lasting variety, saving), the wire format and the server: the page and its headers, the live stream, releases, names, treats, records, family stories, badges, the weekly challenge, bringing families back, limits per network, restarts that replay downtime in the background, and saves.
 
 ```bash
 npm run test:browser
@@ -106,7 +106,7 @@ server/
   address.js            Visitor addresses, and the network each one counts against
   blocklist.js          Names that are not allowed
   static.js             Serves the page from memory with gzip and ETags
-  store.js              Saving and loading JSON files safely
+  store.js              Loading JSON files, and saving them whole in the background, one save at a time
 web/
   index.html            Page markup: side panel, pool, card, designer, treats, guide, records, designer page, designer key
   favicon.svg           Tab icon

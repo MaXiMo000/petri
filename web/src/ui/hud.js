@@ -56,7 +56,7 @@ export function createHud({ stats, event, world, view, onWatch }) {
       eventClock = SHOW_FOR;
     }
     statsClock -= dt;
-    if (statsClock <= 0) {
+    if (statsClock <= 0 && world.ready()) {
       statsClock = 0.5;
       const watching = world.watching();
       const text = `${plural(world.creatures.length, 'creature')} from ${plural(world.livingFamilies(), 'family', 'families')}, ${watching > 1 ? `${plural(watching, 'person', 'people')} watching` : 'only you watching'}. World day ${world.day()}${darkness(world.time()) >= 0.5 ? ', night' : ''}.`;

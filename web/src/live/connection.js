@@ -18,8 +18,9 @@ function visitorKey() {
 /**
  * The link to the shared pool: the live stream and the JSON API. onInit(msg, fresh) gets the whole
  * pool; fresh is true on page load and when a hidden tab comes back, false after a dropped
- * connection reconnects by itself. onStatus receives 'connecting', 'live', 'reconnecting' or 'offline'. A hidden tab lets the stream go after a minute and picks it up
- * again when it is shown.
+ * connection reconnects by itself. onStatus receives 'connecting', 'waking' (with how far a
+ * restarted pool has caught up, 0 to 1), 'live', 'reconnecting' or 'offline'. A hidden tab lets
+ * the stream go after a minute and picks it up again when it is shown.
  */
 export function createConnection({ onInit, onTick, onStatus }) {
   const key = visitorKey();
@@ -36,6 +37,7 @@ export function createConnection({ onInit, onTick, onStatus }) {
       fresh = false;
     });
     source.addEventListener('tick', (e) => onTick(JSON.parse(e.data)));
+    source.addEventListener('wait', (e) => onStatus('waking', JSON.parse(e.data).p));
     // The browser retries a dropped stream by itself, but gives up if the server refused it.
     source.addEventListener('error', () => {
       if (source?.readyState !== EventSource.CLOSED) {

@@ -588,11 +588,12 @@ export function createWorld({ onEvent, saved = null }) {
     return n;
   }
 
-  // Everything needed to bring the pool back on the next visit, as plain JSON-safe data.
-  function snapshot() {
+  // Everything needed to bring the pool back on the next visit, as plain JSON-safe data. savedAt
+  // is when the pool was as it is now; time after it is replayed when the pool is restored.
+  function snapshot(savedAt = Date.now()) {
     const index = new Map(families.map((f, i) => [f, i]));
     return {
-      v: SAVE_VERSION, savedAt: Date.now(), time, foodClock, releaseClock, weather, weatherClock, nextFamilyId, scenery,
+      v: SAVE_VERSION, savedAt, time, foodClock, releaseClock, weather, weatherClock, nextFamilyId, scenery,
       patches: patches.map(({ a, r, w }) => ({ a, r, w })),
       families: families.map(({ id, genus, species, by, partner, startDay, base, gen }) => ({ id, genus, species, by, partner, startDay, base, gen })),
       creatures: creatures.map((c) => ({

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -9,6 +9,8 @@ import { clientAddress, networkOf } from '../server/address.js';
 import { createLimiter } from '../server/limiter.js';
 import { createRecords } from '../server/records.js';
 import { createHistory } from '../server/history.js';
+import { createStore } from '../server/store.js';
+import { createWorld } from '../web/src/sim/world.js';
 import { hashKey } from '../server/visitors.js';
 import { randomGenome } from '../web/src/sim/genome.js';
 import { challengeOf, weekOf, weekEnd } from '../web/src/sim/challenges.js';
@@ -31,6 +33,14 @@ const post = (path, body, k) => fetch(app.url + path, {
 });
 const release = (k, handle) => post('/api/release', { genome: randomGenome(), handle, genus: 'Halox' }, k);
 
+// Reads a live stream up to the end of its first "init" frame. Returns all of it and the pool it sent.
+async function readInit(res) {
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let text = '';
+  for (let at = -1; at < 0 || !text.includes('\n\n', at); at = text.indexOf('event: init')) text += decoder.decode((await reader.read()).value, { stream: true });
+  return { text, init: JSON.parse(text.split('event: init\ndata: ')[1].split('\n')[0]) };
+}
+
 test('the page is served with security headers, and only files inside web/', async () => {
   const res = await get('/');
   assert.equal(res.status, 200);
@@ -47,11 +57,8 @@ test('the live stream starts with the whole pool', async () => {
   const controller = new AbortController();
   const res = await fetch(`${app.url}/api/stream`, { signal: controller.signal });
   assert.match(res.headers.get('content-type'), /text\/event-stream/);
-  const reader = res.body.getReader();
-  let text = '';
-  while (!text.includes('\n\n', text.indexOf('event: init'))) text += new TextDecoder().decode((await reader.read()).value);
+  const { init } = await readInit(res);
   controller.abort();
-  const init = JSON.parse(text.split('event: init\ndata: ')[1].split('\n')[0]);
   assert.ok(init.creatures.length > 0 && init.families.length > 0);
   assert.ok(init.creatures.every((c) => init.families.some((f) => f.id === c.f)));
 });
@@ -107,6 +114,55 @@ test('records, family lookups and names survive a restart', async () => {
   assert.equal(families.length, 1);
   assert.equal(families[0].by, '@orso');
   assert.equal((await release(key(), 'orso')).status, 409, 'the name is still taken after the restart');
+});
+
+test('a restarted server answers at once and replays its downtime in the background', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  const pool = createWorld({ onEvent() {} });
+  writeFileSync(join(dir, 'pool.json'), JSON.stringify(pool.snapshot(Date.now() - 900_000))); // down for 15 minutes
+  const restarted = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, log: quiet });
+  const controller = new AbortController();
+  const health = async () => (await fetch(`${restarted.url}/health`)).json();
+  try {
+    assert.equal((await health()).live, false, 'it listens before the replay is done');
+    const release = await fetch(`${restarted.url}/api/release`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Petri-Key': key() }, body: JSON.stringify({ genome: randomGenome(), handle: 'ada' }),
+    });
+    assert.equal(release.status, 503, 'nothing is added to a pool that is still catching up');
+    const { text, init } = await readInit(await fetch(`${restarted.url}/api/stream`, { signal: controller.signal }));
+    assert.ok(text.startsWith('retry: 3000\n\nevent: wait\n'), 'a viewer is told to wait, then gets the pool');
+    assert.ok(init.t >= pool.time() + 899, 'the pool lived through the time the server was down');
+    await restarted.ready;
+    assert.equal((await health()).live, true);
+  } finally {
+    controller.abort();
+    await restarted.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saves are written whole, one at a time, as things were when each began', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'petri-test-'));
+  try {
+    const store = createStore(dir), value = { n: 1 };
+    const first = store.save({ 'a.json': value, 'b.json': [1] });
+    value.n = 2;
+    await first;
+    assert.deepEqual(store.read('a.json'), { n: 1 }, 'a change after saving began is not in that save');
+    await Promise.all([store.save({ 'a.json': { n: 3 } }), store.save({ 'a.json': { n: 4 } })]);
+    assert.deepEqual(store.read('a.json'), { n: 4 }, 'the later of two saves wins');
+    if (process.getuid?.() !== 0) { // permissions do not stop root
+      chmodSync(dir, 0o500);
+      await assert.rejects(store.save({ 'a.json': { n: 5 } }));
+      chmodSync(dir, 0o700);
+      assert.deepEqual(store.read('a.json'), { n: 4 }, 'a failed save leaves the last good file');
+    }
+    await store.save({ 'a.json': { n: 6 } });
+    assert.deepEqual([store.read('a.json'), readdirSync(dir).sort()], [{ n: 6 }, ['a.json', 'b.json']], 'and does not hold up the next one');
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the name filter blocks offensive names but not ordinary words that contain them', () => {

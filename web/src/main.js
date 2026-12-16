@@ -24,6 +24,7 @@ const pool = $('pool'), canvas = $('pool-creatures'), pickButton = $('pick');
 const verb = matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
 const STATUS = {
   connecting: 'Joining the pool…',
+  waking: (done) => `The pool is catching up on the time it was offline… ${Math.round(done * 100)}%`,
   reconnecting: 'Lost the connection to the pool. Reconnecting…',
   offline: 'The pool cannot be reached right now. Trying again soon.',
 };
@@ -65,9 +66,10 @@ const connection = createConnection({
     }
   },
   onTick: (msg) => world.tick(msg),
-  onStatus(status) {
+  onStatus(status, done) {
+    const text = STATUS[status];
     $('status').hidden = status === 'live';
-    $('status').textContent = STATUS[status] ?? '';
+    $('status').textContent = typeof text === 'function' ? text(done) : text ?? '';
   },
 });
 const call = connection.call;

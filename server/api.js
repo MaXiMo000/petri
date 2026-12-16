@@ -8,6 +8,7 @@ const BODY_LIMIT = 8 * 1024;
 const RECORDS_FOR = 5000; // ms a records board is reused before it is worked out again
 const API_PER_MINUTE = 300; // requests to /api/ from one network, stream connections included
 const POOL_FULL = 'The pool is full right now. Try again in a minute.';
+const WAKING = 'The pool is catching up on the time it was offline. Try again in a moment.';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -49,15 +50,18 @@ function visitor(req) {
   return hash;
 }
 
-/** The JSON API next to the live stream. Returns false for paths it does not own. */
-export function createApi({ world, records, history, visitors, stream }) {
+/**
+ * The JSON API next to the live stream. Returns false for paths it does not own. Until isLive(),
+ * while a restarted pool catches up, nothing can be added to it.
+ */
+export function createApi({ world, records, history, visitors, stream, isLive }) {
   let board = null, boardAt = 0;
   const allowed = createLimiter({ limit: API_PER_MINUTE, windowMs: 60_000 });
 
   const routes = {
     'GET /api/stream': (req, res, { network }) => stream.connect(req, res, network),
 
-    'GET /health': (req, res) => send(res, 200, { ok: true, creatures: world.creatures.length, watching: stream.watching() }),
+    'GET /health': (req, res) => send(res, 200, { ok: true, live: isLive(), creatures: world.creatures.length, watching: stream.watching() }),
 
     'GET /api/me': (req, res) => {
       const hash = hashKey(req.headers['x-petri-key']);
@@ -134,6 +138,10 @@ export function createApi({ world, records, history, visitors, stream }) {
     }
     if (!allowed(network)) {
       send(res, 429, { error: 'Too many requests from this network. Wait a minute and try again.' }, { 'Retry-After': '60' });
+      return true;
+    }
+    if (req.method === 'POST' && !isLive()) {
+      send(res, 503, { error: WAKING }, { 'Retry-After': '5' });
       return true;
     }
     try {
